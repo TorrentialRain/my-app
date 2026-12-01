@@ -1065,7 +1065,10 @@ async function editCheck(browser, base, scheme, size, extra, edges) {
   Object.assign(ctx.box.files['data/calendar.json'].class.events.find((e) => e.id === 'cw'), { location: 'Library', start: { dateTime: n.edit.to.start }, end: { dateTime: n.edit.to.end } });
   ctx.box.bump('data/calendar.json');
   await pg.reload();
-  await pg.waitForFunction(() => document.documentElement.dataset.loaded === 'yes', null, { timeout: 8000 }).catch(() => {});
+  await pg.waitForFunction(() => document.documentElement.dataset.loaded, null, { timeout: 8000 }).catch(() => {});
+  // With no Face ID here, the key may not be kept: put it in again if the key screen is up.
+  if (await pg.locator('#connect-key').isVisible()) { await pg.fill('#connect-key', 'saving-key'); await tap('#connect-go'); }
+  await pg.waitForFunction(() => document.documentElement.dataset.loaded === 'yes', null, { timeout: 8000 }).catch(() => problem(where, 'the Hub did not open again after the reload'));
   await closeMissed(pg);
   await tap('.tab[data-tab="plan"]');
   await settle(pg);
