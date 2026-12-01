@@ -70,6 +70,7 @@
     if (!base.fin) return;
     work();
     document.dispatchEvent(new Event('hub:questions')); // the inbox count on the Questions buttons
+    document.dispatchEvent(new Event('hub:notes'));     // Plan: an event edit waiting to sync, or answered
     $$('.fi-tabs, .fi-side', page).forEach((el) => { el.innerHTML = tabsHtml(); });
     lineEl.textContent = 'Next paycheck ' + M.longDay(W.nextPaycheck);
     lineEl.classList.remove('bad');
@@ -514,7 +515,8 @@
   }
   function noteRow(n) {
     const st = n.status === 'done' ? ['Done', 'on'] : n.status === 'question' ? ['Question', 'q'] : ['Waiting', ''];
-    return '<li data-note="' + esc(n.id) + '"><p>' + esc(n.text) + '</p><div class="fi-nmeta"><span class="fi-tag ' + st[1] + '">' + st[0] + '</span><span class="fi-note">' + (n.at ? M.longDay(M.todayISO(new Date(n.at))) : '') + '</span></div>' + (n.answer ? '<p class="fi-note">' + esc(n.answer) + '</p>' : '') + '</li>';
+    // An event edit shows its short words; the full message (with the calendar and event ids) is for Claude.
+    return '<li data-note="' + esc(n.id) + '"><p>' + esc(n.edit && n.edit.show ? n.edit.show : n.text) + '</p><div class="fi-nmeta"><span class="fi-tag ' + st[1] + '">' + st[0] + '</span><span class="fi-note">' + (n.at ? M.longDay(M.todayISO(new Date(n.at))) : '') + '</span></div>' + (n.answer ? '<p class="fi-note">' + esc(n.answer) + '</p>' : '') + '</li>';
   }
 
   function card(title, inner) { return '<section class="fi-card"><div class="fi-cardhead"><h2>' + esc(title) + '</h2></div>' + inner + '</section>'; }
@@ -699,6 +701,14 @@
     toast(pg === 'plan' ? 'Sent. Claude will see it.' : 'Note sent.');
     return true;
   }
+  // Plan's Edit event: the same kind of Plan message, plus the event's new values, so Plan can show them until the
+  // robot's calendar copy catches up.
+  function sendPlanEdit(text, edit) {
+    if (!base.fin) { toast('Still loading. Try again in a moment.'); return false; }
+    add({ type: 'addNote', page: 'Plan', note: { id: S.newId('n'), page: 'plan', text, at: new Date().toISOString(), edit } });
+    toast('Saved. Claude copies it to Google Calendar at the next run.');
+    return true;
+  }
   function planNotes() {
     const v = view();
     return ((v.notes || {}).items || []).filter((n) => n.page === 'plan').slice(-5).reverse();
@@ -834,6 +844,9 @@
     // For the Questions inbox: charges still to label, and Label now from there.
     missed() { return missedList().all.map((m) => Object.assign({ day: M.longDay(m.d) }, m)); },
     labelNow(id) { fixSheet(id, true); },
+    // For Plan: his notes as they stand (saved, plus any still waiting to save), and Edit event's Save.
+    notes() { return base.fin ? view().notes : null; },
+    sendPlanEdit,
   };
   window.Finance = Finance;
 })();

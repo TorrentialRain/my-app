@@ -1,6 +1,9 @@
 // The Plan page of the new Hub: a top bar to message Claude about the calendar (with today's due count), a day view
 // that scrolls like Google Calendar, and a week grid. The Hub has no brief of its own (his pick, Nov 26).
-// Plan only READS. Nothing on this page saves or changes the data box.
+// Plan never changes the calendar copy. Holding an event on one of his own calendars opens "Edit event" (his pick,
+// Nov 27: "C"); Save sends Claude a Plan message naming that exact event (through Finance's saver, like the message
+// box), the robot makes the change on Google Calendar at its next run, and until its new calendar copy shows the
+// change, the event shows its new values with a "waiting to sync" mark.
 (function () {
   const TZ = 'America/Anchorage';
   const MIN = 60000;
@@ -29,6 +32,14 @@
     return 'main';
   }
 
+  // Which calendars are his own, so their events can be changed here. Shared calendars (any he doesn't own, like the
+  // University of Alaska copy or the store's Storage Schedule) can't be. The app can't see a calendar's access, so his
+  // own four are listed by a short fingerprint of their ids (the ids stay out of this public code), plus the sample
+  // calendars the check uses. A calendar not on the list is treated as shared until it's added here.
+  const OWN = ['9ick0x', '8ytcpm', '1blg5k7', '1mroclh', /* the check's samples: */ '1t30hzc', 'pexppc', '1bihq0v', 'ggiq2o'];
+  function print(s) { let x = 0x811c9dc5; for (const c of String(s)) { x ^= c.charCodeAt(0); x = Math.imul(x, 0x01000193) >>> 0; } return x.toString(36); }
+  const mine = (calId) => OWN.includes(print(calId));
+
   // ---------- Days, in Anchorage time ----------
   const partsFmt = new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
   function wall(ms) { const p = {}; for (const x of partsFmt.formatToParts(new Date(ms))) p[x.type] = x.value; return p; }
@@ -43,6 +54,14 @@
     const u = Date.UTC(y, m - 1, d);
     return u - offset(u - offset(u));
   }
+  // A wall time in Anchorage ("2026-11-27", "15:30") as a moment.
+  function wallMs(key, hhmm) {
+    const [y, m, d] = key.split('-').map(Number);
+    const [h, mi] = String(hhmm).split(':').map(Number);
+    const u = Date.UTC(y, m - 1, d, h, mi);
+    return u - offset(u - offset(u));
+  }
+  function hhmm(ms) { const p = wall(ms); return p.hour + ':' + p.minute; }
   function addDays(key, n) {
     const [y, m, d] = key.split('-').map(Number);
     return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
@@ -89,22 +108,71 @@
         const name = String(e.summary || '(No title)').trim() || '(No title)';
         if (/^due:/i.test(name)) continue;
         const id = cid + ':' + (e.id || name);
+        const more = { calId: cid, evId: e.id || '', place: String(e.location || '').trim(), mine: !!e.id && mine(cid) };
         if (e.start.date && !e.start.dateTime) {
           const from = e.start.date;
           let to = (e.end && e.end.date) || addDays(from, 1);
           if (to <= from) to = addDays(from, 1);
-          out.push({ id, name, kind, cal: cal.name, allDay: true, from, to });
+          out.push(Object.assign({ id, name, kind, cal: cal.name, allDay: true, from, to }, more));
         } else {
           const s = Date.parse(e.start.dateTime);
           if (isNaN(s)) continue;
           let en = Date.parse((e.end && e.end.dateTime) || '');
           if (isNaN(en) || en <= s) en = s + 30 * MIN;
-          out.push({ id, name, kind, cal: cal.name, allDay: false, start: s, end: en });
+          out.push(Object.assign({ id, name, kind, cal: cal.name, allDay: false, start: s, end: en }, more));
         }
       }
     }
     return out;
   }
+  // His changes still waiting for the robot: each waiting Plan message made by Edit event carries the event's new
+  // values. They show on the event at once, with the "waiting to sync" mark, until the calendar copy shows the change
+  // (the robot copies the calendar again on any run that changed an event) or the message stops waiting.
+  function sameAs(it, to) {
+    if (it.name !== to.name || (it.place || '') !== (to.place || '') || !!it.allDay !== !!to.allDay) return false;
+    return to.allDay ? it.from === to.from && it.to === to.to : it.start === Date.parse(to.start) && it.end === Date.parse(to.end);
+  }
+  function withEdits(items, notes) {
+    const edits = ((notes && notes.items) || []).filter((n) => n && n.page === 'plan' && n.status === 'waiting' && n.edit && n.edit.to);
+    if (!edits.length) return items;
+    const out = items.slice();
+    const copy = new Map(items.map((it) => [it.id, it]));
+    for (const n of edits) {
+      const x = n.edit, id = x.cal + ':' + x.ev;
+      const i = out.findIndex((it) => it.id === id && !it.task);
+      if (i < 0 || sameAs(copy.get(id), x.to)) continue;
+      const to = x.to;
+      const now = { name: to.name, place: to.place || '', allDay: !!to.allDay, sync: true };
+      if (to.allDay) Object.assign(now, { from: to.from, to: to.to });
+      else Object.assign(now, { start: Date.parse(to.start), end: Date.parse(to.end) });
+      const it = Object.assign({}, out[i]);
+      delete it.start; delete it.end; delete it.from; delete it.to;
+      out[i] = Object.assign(it, now);
+    }
+    return out;
+  }
+  // The message for Claude: plain words that name the event exactly (calendar and event ids), with each old and new value.
+  function editNote(it, to, note) {
+    const day = (x) => shortLong(x.allDay ? x.from : dayKey(x.start));
+    const q = (v) => (v ? '"' + v + '"' : '(none)');
+    const parts = [];
+    if (to.name !== it.name) parts.push('name ' + q(it.name) + ' → ' + q(to.name));
+    if (day(to) !== day(it)) parts.push('day ' + day(it) + ' → ' + day(to));
+    if (!to.allDay) {
+      const ts = Date.parse(to.start), te = Date.parse(to.end);
+      if (timeText(ts) !== timeText(it.start)) parts.push('start ' + timeText(it.start) + ' → ' + timeText(ts));
+      if (timeText(te) !== timeText(it.end)) parts.push('end ' + timeText(it.end) + ' → ' + timeText(te));
+    }
+    if ((to.place || '') !== (it.place || '')) parts.push('place ' + q(it.place) + ' → ' + q(to.place));
+    if (note) parts.push('add the note ' + q(note) + ' to its description');
+    if (!parts.length) return null;
+    const head = 'Change ' + q(it.name) + ' on ' + day(it);
+    return {
+      text: head + ' (calendar ' + it.calId + ', event ' + it.evId + '): ' + parts.join('; ') + '. Change only this one event, not the rest of its series.',
+      show: head + ': ' + parts.join('; '),
+    };
+  }
+
   // Open tasks with a due date. A due time is a 30-minute block ending then; no time (or 11:59 PM) sits in the all-day row.
   function dueOf(tasks, now) {
     const out = [];
@@ -185,7 +253,7 @@
     return { key, allDay, timed: layout(timed) };
   }
 
-  const Pure = { KINDS, kindOf, dayKey, dayStart, addDays, weekStart, eventsOf, dueOf, overdue, dueToday, dueLine, rangeOf, loaded, coveredBy, dayOf, shortDay };
+  const Pure = { KINDS, kindOf, dayKey, dayStart, addDays, weekStart, eventsOf, dueOf, overdue, dueToday, dueLine, rangeOf, loaded, coveredBy, dayOf, shortDay, mine, wallMs, hhmm, withEdits, editNote };
   if (typeof module !== 'undefined') module.exports = Pure;
   if (typeof window === 'undefined') return;
 
@@ -213,7 +281,7 @@
 
   function colorsOf(it) { return it.late ? LATE : (KINDS[it.kind] || KINDS.main); }
   function tipAttrs(it, when) {
-    return ' data-tip="' + esc(it.name) + '" data-when="' + esc(when || '') + '"' + (it.id && !it.task ? ' data-ev="' + esc(it.id) + '"' : '');
+    return ' data-tip="' + esc(it.name) + '" data-when="' + esc(when || '') + '"' + (it.id && !it.task ? ' data-ev="' + esc(it.id) + '"' : '') + (it.sync ? ' data-sync="1"' : '');
   }
   function whenOf(it) {
     if (it.task) return (it.late ? 'Overdue · ' : 'Due ') + it.tag;
@@ -263,9 +331,12 @@
       'left:calc(var(--gut) + (100% - var(--gut)) * ' + it.col + ' / ' + it.cols + ');width:calc((100% - var(--gut)) / ' + it.cols + ' - 3px)';
     const short = it.z - it.a < 45 ? ' short' : '';
     const time = it.task ? timeText(it.end) : timeText(it.start) + ' – ' + timeText(it.end);
-    return '<div class="' + cls + short + (it.late ? ' late' : '') + '" role="button" tabindex="0" style="' + pos + ';' + style(it) + '" data-time="' + esc(time) + '" data-k="' + esc(keyOf(it)) + '"' +
-      tipAttrs(it, whenOf(it)) + '><span class="nm">' + breakable(it.name) + '</span></div>';
+    return '<div class="' + cls + short + (it.late ? ' late' : '') + (it.sync ? ' sync' : '') + '" role="button" tabindex="0" style="' + pos + ';' + style(it) + '" data-time="' + esc(time) + '" data-k="' + esc(keyOf(it)) + '"' +
+      tipAttrs(it, whenOf(it)) + '><span class="nm">' + breakable(it.name) + '</span>' + syncMark(it) + '</div>';
   }
+  // The "waiting to sync" mark: a small circling-arrows sign in the corner (the block also gets a dashed edge).
+  const SYNC_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/></svg>';
+  const syncMark = (it) => (it.sync ? '<i class="pl-sync" aria-hidden="true">' + SYNC_ICON + '</i>' : '');
   // Every block gets as many whole lines of its name as it has room for, the last one ending in "…".
   // The time line under a name shows only when a line of name still fits above it.
   function fitNames(root) {
@@ -306,7 +377,8 @@
 
   function allItems(now) {
     const tasks = (window.Todo && Todo.tasks && Todo.tasks()) || {};
-    return { tasks, items: eventsOf(calendar).concat(dueOf(tasks, now)) };
+    const notes = window.Finance && Finance.notes ? Finance.notes() : null;
+    return { tasks, items: withEdits(eventsOf(calendar), notes).concat(dueOf(tasks, now)) };
   }
 
   // ---- Day view ----
@@ -328,8 +400,8 @@
       if (late) top += '<button type="button" class="pl-late" data-open="sheet-overdue" data-jump="overdue">' + late + ' overdue</button>';
     }
     if (!loaded(range, picked)) top += '<p class="pl-off">Calendar not copied for this day yet. Due tasks still show.</p>';
-    top += d.allDay.map((it) => '<div class="pl-chip-ev' + (it.late ? ' late' : '') + '" role="button" tabindex="0" style="' + style(it) + '"' + tipAttrs(it, whenOf(it)) + '>' +
-      esc(it.name) + '</div>').join('');
+    top += d.allDay.map((it) => '<div class="pl-chip-ev' + (it.late ? ' late' : '') + (it.sync ? ' sync' : '') + '" role="button" tabindex="0" style="' + style(it) + '"' + tipAttrs(it, whenOf(it)) + '>' +
+      esc(it.name) + syncMark(it) + '</div>').join('');
     const all = $('.pl-allday', page);
     all.innerHTML = top;
     all.hidden = !top;
@@ -354,7 +426,7 @@
       const chips = [];
       const room = 3;
       const show = d.allDay.length > room ? d.allDay.slice(0, room - 1) : d.allDay;
-      for (const it of show) chips.push('<div class="pl-wchip' + (it.late ? ' late' : '') + '" role="button" tabindex="0" style="' + style(it) + '"' + tipAttrs(it, whenOf(it)) + '>' + esc(it.name) + '</div>');
+      for (const it of show) chips.push('<div class="pl-wchip' + (it.late ? ' late' : '') + (it.sync ? ' sync' : '') + '" role="button" tabindex="0" style="' + style(it) + '"' + tipAttrs(it, whenOf(it)) + '>' + esc(it.name) + '</div>');
       const rest = d.allDay.slice(show.length);
       if (rest.length) chips.push('<div class="pl-wchip more" role="button" tabindex="0" data-tip="' + esc(rest.map((x) => x.name).join(', ')) + '" data-when="' + rest.length + ' more">+' + rest.length + '</div>');
       most = Math.max(most, chips.length);
@@ -381,8 +453,10 @@
         const pos = 'top:' + (it.a / 14.4) + '%;height:calc(' + ((it.z - it.a) / 14.4) + '% - 1px);' +
           'left:calc(var(--gut) + ' + colW + ' * ' + i + ' + ' + colW + ' * ' + it.col + ' / ' + it.cols + ');width:calc(' + colW + ' / ' + it.cols + ' - 2px)';
         // Color only, no name (his pick, Nov 28): a tap opens that day, centered on this event.
-        grid += '<div class="pl-wev' + (it.late ? ' late' : '') + '" role="button" tabindex="0" style="' + pos + ';' + style(it) + '" data-day="' + k + '" data-k="' + esc(keyOf(it)) + '"' +
-          ' aria-label="' + esc(it.name + ', ' + whenOf(it) + '. Show it in the day') + '"></div>';
+        // Its id is data-wev, not data-ev, so the robot's outline on a changed event stays on the day's block.
+        grid += '<div class="pl-wev' + (it.late ? ' late' : '') + (it.sync ? ' sync' : '') + '" role="button" tabindex="0" style="' + pos + ';' + style(it) + '" data-day="' + k + '" data-k="' + esc(keyOf(it)) + '"' +
+          (it.id && !it.task ? ' data-wev="' + esc(it.id) + '"' : '') +
+          ' aria-label="' + esc(it.name + ', ' + whenOf(it) + (it.sync ? ', waiting to sync' : '') + '. Show it in the day') + '"></div>';
       }
       grid += nowLine(now, k, 'calc(var(--gut) + ' + colW + ' * ' + i + ')', 'calc(' + colW + ')');
     });
@@ -488,10 +562,11 @@
   }
 
   // ---- Taps ----
-  function showTip(el) {
+  function showTip(el, extra) {
     const name = el.dataset.tip;
     if (!name) return;
-    bubble.innerHTML = '<span class="bn">' + esc(name) + '</span>' + (el.dataset.when ? '<span class="bw">' + esc(el.dataset.when) + '</span>' : '');
+    bubble.innerHTML = '<span class="bn">' + esc(name) + '</span>' + (el.dataset.when ? '<span class="bw">' + esc(el.dataset.when) + '</span>' : '') +
+      (el.dataset.sync ? '<span class="bw bsync">Waiting to sync with Google Calendar</span>' : '') + (extra ? '<span class="bw bx">' + esc(extra) + '</span>' : '');
     bubble.hidden = false;
     const r = el.getBoundingClientRect(), b = bubble.getBoundingClientRect();
     // On a PC that grows to fill the screen, positions are worked out in screen points, then turned back into style pixels.
@@ -508,6 +583,8 @@
   }
   function hideTip() { bubble.hidden = true; }
   page.addEventListener('click', (e) => {
+    // The click that ends a hold does nothing more: the edit sheet is already open.
+    if (Date.now() - heldAt < 900) { e.preventDefault(); e.stopPropagation(); return; }
     // A week block: open that day centered on it (on a PC the day sits beside the week, so it just moves there).
     const wev = e.target.closest('.pl-wev');
     if (wev) {
@@ -559,23 +636,146 @@
     sheet.hidden = true;
     if (!$$('.sheet').some((s) => !s.hidden)) document.body.classList.remove('sheet-up');
   }
-  let y0 = null, dy = 0;
-  card.addEventListener('touchstart', (e) => { y0 = card.scrollTop <= 0 ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
-  card.addEventListener('touchmove', (e) => {
-    if (y0 === null) return;
-    dy = e.touches[0].clientY - y0;
-    if (dy > 0) { e.preventDefault(); card.style.transform = 'translateY(' + dy + 'px)'; card.style.transition = 'none'; }
-  }, { passive: false });
-  card.addEventListener('touchend', () => {
-    if (y0 === null) return;
-    card.style.transition = '';
-    card.style.transform = '';
-    if (dy > 90) closeOverdue();
-    y0 = null; dy = 0;
-  });
+  // Swipe down on a Plan sheet (from its top) to close it.
+  function swipeToClose(card, close) {
+    let y0 = null, dy = 0;
+    card.addEventListener('touchstart', (e) => {
+      // Not from inside a box he's typing in.
+      y0 = card.scrollTop <= 0 && !e.target.closest('input, textarea, select') ? e.touches[0].clientY : null; dy = 0;
+    }, { passive: true });
+    card.addEventListener('touchmove', (e) => {
+      if (y0 === null) return;
+      dy = e.touches[0].clientY - y0;
+      if (dy > 0) { e.preventDefault(); card.style.transform = 'translateY(' + dy + 'px)'; card.style.transition = 'none'; }
+    }, { passive: false });
+    card.addEventListener('touchend', () => {
+      if (y0 === null) return;
+      card.style.transition = '';
+      card.style.transform = '';
+      if (dy > 90) close();
+      y0 = null; dy = 0;
+    });
+  }
+  swipeToClose(card, closeOverdue);
 
-  // Keep things current: tasks changed on TO-DO, the clock moved on, the app came back, the screen changed size.
+  // ---- Hold an event to change it (his pick, Nov 27: "C"). A plain tap still just shows its name. ----
+  // Only events on his own calendars; holding a shared one says so in the name bubble. Due tasks change on TO-DO.
+  const HOLD_MS = 500;
+  let hold = null, heldAt = 0;
+  const holdable = (t) => t.closest && t.closest('[data-ev], [data-wev]');
+  function dropHold() { if (hold) { clearTimeout(hold.t); hold = null; } }
+  page.addEventListener('pointerdown', (e) => {
+    dropHold();
+    if (e.button > 0) return;
+    const el = holdable(e.target);
+    if (!el) return;
+    hold = { x: e.clientX, y: e.clientY, t: setTimeout(() => { hold = null; heldAt = Date.now(); held(el); }, HOLD_MS) };
+  });
+  page.addEventListener('pointermove', (e) => { if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10) dropHold(); });
+  ['pointerup', 'pointercancel'].forEach((n) => page.addEventListener(n, dropHold));
+  page.addEventListener('scroll', dropHold, true);
+  // A long press on a phone would otherwise bring up the copy menu.
+  page.addEventListener('contextmenu', (e) => { if (holdable(e.target)) e.preventDefault(); });
+  function held(el) {
+    const id = el.dataset.ev || el.dataset.wev;
+    const it = lastItems.find((x) => x.id === id && !x.task);
+    if (!it) return;
+    if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) { /* no buzz here */ } }
+    if (!it.mine) {
+      // A week block has no name bubble of its own: give it one here.
+      if (!el.dataset.tip) { el.dataset.tip = it.name; el.dataset.when = whenOf(it); }
+      showTip(el, "It's on a shared calendar, so it can't be changed here.");
+      return;
+    }
+    openEvEdit(it);
+  }
+
+  // ---- The edit sheet: name, day, start and end, place, note, Save. No Delete, like the TO-DO sheet. ----
+  const evSheet = $('#sheet-evedit');
+  const evCard = evSheet && $('.sheet-card', evSheet);
+  const evForm = $('#evedit-form');
+  const F = (n) => $('#ev-' + n);
+  let editingEv = null, evLength = 0;
+  function openEvEdit(it) {
+    if (!evSheet) return;
+    hideTip();
+    editingEv = it;
+    F('name').value = it.name === '(No title)' ? '' : it.name;
+    F('day').value = it.allDay ? it.from : dayKey(it.start);
+    $('.ev-times', evSheet).hidden = !!it.allDay;
+    F('start').required = F('end').required = !it.allDay;
+    F('start').value = it.allDay ? '' : hhmm(it.start);
+    F('end').value = it.allDay ? '' : hhmm(it.end);
+    evLength = it.allDay ? 0 : it.end - it.start;
+    F('place').value = it.place || '';
+    F('note').value = '';
+    $('#ev-err').hidden = true;
+    $('#ev-cal').textContent = it.cal;
+    $$('.sheet').forEach((s) => { s.hidden = s !== evSheet; });
+    document.body.classList.add('sheet-up');
+    evCard.scrollTop = 0;
+    if (!matchMedia('(pointer: coarse)').matches) F('name').focus();
+  }
+  function closeEvEdit() {
+    evSheet.hidden = true;
+    editingEv = null;
+    if (!$$('.sheet').some((s) => !s.hidden)) document.body.classList.remove('sheet-up');
+  }
+  if (evSheet) {
+    swipeToClose(evCard, closeEvEdit);
+    // A new start keeps the event's length, like Google Calendar.
+    F('start').addEventListener('change', () => {
+      if (!editingEv || editingEv.allDay || !F('start').value || !F('day').value) return;
+      F('end').value = hhmm(wallMs(F('day').value, F('start').value) + evLength);
+    });
+    F('end').addEventListener('change', () => {
+      if (F('start').value && F('end').value && F('day').value) evLength = wallMs(F('day').value, F('end').value) - wallMs(F('day').value, F('start').value);
+    });
+    evForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const it = editingEv;
+      if (!it) { closeEvEdit(); return; }
+      const err = (t) => { const p = $('#ev-err'); p.textContent = t; p.hidden = false; };
+      const name = F('name').value.trim(), day = F('day').value;
+      if (!name) { err('Give it a name.'); F('name').focus(); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) { err('Pick a day.'); return; }
+      const to = { name, allDay: !!it.allDay, place: F('place').value.trim() };
+      if (it.allDay) {
+        const span = Math.max(1, Math.round((dayStart(it.to) - dayStart(it.from)) / 864e5));
+        Object.assign(to, { from: day, to: addDays(day, span) });
+      } else {
+        if (!F('start').value || !F('end').value) { err('Put in a start and an end time.'); return; }
+        const s0 = wallMs(day, F('start').value);
+        let e0 = wallMs(day, F('end').value);
+        // An event that already ran past midnight may end the next day; anything else has to end after it starts.
+        const overnight = dayKey(it.end - 1) !== dayKey(it.start);
+        if (e0 <= s0 && overnight) e0 = wallMs(addDays(day, 1), F('end').value);
+        if (e0 <= s0) { err('The end has to be after the start.'); return; }
+        Object.assign(to, { start: new Date(s0).toISOString(), end: new Date(e0).toISOString() });
+      }
+      const msg = editNote(it, to, F('note').value.trim());
+      if (!msg) { closeEvEdit(); return; }
+      if (!window.Finance || !Finance.sendPlanEdit) { err('Still loading. Try again in a moment.'); return; }
+      const sent = Finance.sendPlanEdit(msg.text, { cal: it.calId, ev: it.evId, show: msg.show, to });
+      if (!sent) { err('Still loading. Try again in a moment.'); return; }
+      closeEvEdit();
+      render();
+    });
+  }
+
+  // Keep things current: tasks changed on TO-DO, a Plan message saved or answered, the clock moved on, the app came
+  // back, the screen changed size. Coming back also reads the calendar copy again (at most once a minute), so an
+  // edit's "waiting to sync" mark goes once the robot's new copy shows the change.
   document.addEventListener('hub:tasks', render);
+  document.addEventListener('hub:notes', render);
+  let source = null, readAt = 0;
+  async function freshCalendar() {
+    if (!ready || !source || document.hidden || Date.now() - readAt < 60000) return;
+    readAt = Date.now();
+    try { const cal = await source.read('data/calendar.json'); if (cal) { calendar = cal; render(); } } catch (e) { /* keep what's on screen */ }
+  }
+  document.addEventListener('visibilitychange', freshCalendar);
+  window.addEventListener('online', freshCalendar);
   setInterval(() => { if (!document.hidden) render(); }, 60 * 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
   pc.addEventListener && pc.addEventListener('change', render);
@@ -583,9 +783,11 @@
   window.Plan = {
     Pure,
     closeOverdue,
+    edit(id) { const it = lastItems.find((x) => x.id === id && !x.task); if (it && it.mine) openEvEdit(it); },
     async load(Data) {
       const cal = await Data.read('data/calendar.json');
       calendar = cal || {};
+      source = Data; readAt = Date.now();
       ready = true;
       render();
     },

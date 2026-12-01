@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="../icons/icon-180.png">
   <link rel="icon" type="image/png" href="../icons/icon-192.png">
   <link rel="preload" href="fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=38">
+  <link rel="stylesheet" href="app.css?v=39">
 </head>
 <body>
   <!-- The new Hub (rebuild). Lives beside the old app and reads the same data box.
@@ -227,6 +227,26 @@
       <p class="hint pl-swipe phone-only">Swipe down to close.</p>
     </div>
   </div>
+  <!-- Plan: hold an event on one of his own calendars to change it (his pick, Nov 27: "C"). Save sends Claude a Plan
+       message that names the event exactly; no Delete button, like the TO-DO sheet. -->
+  <div class="sheet" id="sheet-evedit" hidden role="dialog" aria-modal="true" aria-labelledby="evedit-title">
+    <form class="sheet-card pl-sheet ev-card" id="evedit-form" autocomplete="off" data-scrolls>
+      <span class="grab" aria-hidden="true"></span>
+      <div class="sheet-top"><h2 id="evedit-title">Edit event</h2><button type="button" class="round" data-close aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <p class="hint ev-from">On <span id="ev-cal"></span></p>
+      <label class="fld"><span>Name</span><input id="ev-name" type="text" autocapitalize="sentences" maxlength="200" required></label>
+      <label class="fld"><span>Day</span><input id="ev-day" type="date" required></label>
+      <div class="fld-row ev-times">
+        <label class="fld"><span>Start</span><input id="ev-start" type="time"></label>
+        <label class="fld"><span>End</span><input id="ev-end" type="time"></label>
+      </div>
+      <label class="fld"><span>Place</span><input id="ev-place" type="text" maxlength="200"></label>
+      <label class="fld"><span>Note</span><textarea id="ev-note" rows="2" maxlength="600" placeholder="Add a note"></textarea></label>
+      <p class="ev-err" id="ev-err" role="alert" hidden></p>
+      <button type="submit" class="wide">Save</button>
+      <p class="hint ev-hint">Claude copies your change to Google Calendar at 7:42 AM or 8:42 PM.</p>
+    </form>
+  </div>
   <div class="pl-bubble" hidden role="status"></div>
   <!-- Finance sheet: filled in by finance.js for each job (fix a charge, add a debt, who you owe, wishlist steps) -->
   <div class="sheet" id="sheet-fin" hidden role="dialog" aria-modal="true" aria-labelledby="fin-sheet-title">
@@ -268,10 +288,10 @@
   <script src="data.js?v=10"></script>
   <script src="changes.js?v=7"></script>
   <script src="money.js?v=15"></script>
-  <script src="finsave.js?v=5"></script>
+  <script src="finsave.js?v=6"></script>
   <script src="todo.js?v=13"></script>
-  <script src="plan.js?v=10"></script>
-  <script src="finance.js?v=27"></script>
+  <script src="plan.js?v=11"></script>
+  <script src="finance.js?v=28"></script>
   <script src="robot.js?v=1"></script>
   <script src="app.js?v=15"></script>
 </body>

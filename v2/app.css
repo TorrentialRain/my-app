@@ -409,7 +409,7 @@ body.dragging .td-fabs { visibility: hidden; }
 
 /* ================= Plan page =================
    Sky blue, flat (no glass, no shine). Day view scrolls like Google Calendar; week view is a 7-column grid.
-   Plan only reads: nothing here saves. */
+   Plan never changes the calendar copy: holding an event opens Edit event, which sends Claude a message. */
 #page-plan, .pl-bubble, .pl-sheet {
   --pl-bg: #edf4f9; --card: #ffffff; --ink: #1c1c1e; --ink2: #5e5e63; --deep: #0369a1; --on: #38bdf8; --on-ink: #0b1a24;
   --chip: #e1eef7; --line: rgba(60, 60, 67, 0.14); --now: #0284c7; --od: #ffd60a; --field: #e1eef7;
@@ -506,6 +506,15 @@ body.dragging .td-fabs { visibility: hidden; }
 .pl-ev.late .nm { background: var(--od); }
 /* A week block tapped: the day opens on it, and it glows for a moment. */
 .pl-ev.pl-flash { box-shadow: 0 0 0 3px var(--on); }
+/* Hold an event to change it: no text picking or copy menu while held. */
+.pl-ev, .pl-wev, .pl-chip-ev, .pl-wchip { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* Changed here, waiting for the robot to copy it to Google Calendar: a dashed edge and a small sync sign. */
+.pl-ev.sync, .pl-wev.sync, .pl-chip-ev.sync, .pl-wchip.sync { outline: 1.5px dashed currentColor; outline-offset: -3px; }
+.pl-ev.sync { padding-right: 22px; }
+.pl-sync { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; border-radius: 8px; background: rgba(0,0,0,0.28); color: inherit; }
+.pl-ev .pl-sync { position: absolute; top: 4px; right: 4px; }
+.pl-chip-ev .pl-sync { margin-left: 8px; vertical-align: -2px; }
+.pl-ev.tiny .pl-sync { top: 1px; width: 14px; height: 14px; }
 .pl-ev.notime::after { display: none; }
 .pl-ev .nm.oneline, .pl-wev .nm.oneline { display: block; white-space: nowrap; text-overflow: ellipsis; }
 .pl-ev.tiny, .pl-wev.tiny { padding-top: 0; padding-bottom: 0; }
@@ -548,6 +557,12 @@ body.dragging .td-fabs { visibility: hidden; }
 .pl-bubble { background: #2c2a28; border: 0.5px solid rgba(255,255,255,0.14); }
 .pl-bubble .bn { font-size: 15px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
 .pl-bubble .bw { font-size: 13px; line-height: 18px; opacity: 0.85; }
+.pl-bubble .bsync, .pl-bubble .bx { opacity: 1; color: #5ac8fa; }
+
+/* Plan's Edit event sheet (design C). */
+.ev-card .ev-from { margin-top: -6px; }
+.ev-err { margin: 0; font-size: 15px; line-height: 20px; color: #ff9f8f; }
+.ev-hint { text-align: center; }
 
 /* Plan sheets: the overdue list and the message box */
 .pl-sheet { --card: #ffffff; max-height: calc(100% - var(--safe-top) - 64px); border-radius: 22px 22px 0 0; transition: transform .25s; }

@@ -270,6 +270,31 @@ function planRules() {
   expect(W, !Plan.loaded(r2, Plan.addDays(TODAY, 400)), 'a day past every calendar copy should still count as not copied yet');
   expect(W, new Date(Plan.dayStart('2027-03-14')).toISOString() === '2027-03-14T09:00:00.000Z' && new Date(Plan.dayStart('2027-03-15')).toISOString() === '2027-03-15T08:00:00.000Z', 'days should start at midnight Alaska time, also across the clock change');
   expect(W, Plan.weekStart('2026-11-25') === '2026-11-22', 'weeks should start on Sunday');
+  // Edit event (his pick, Nov 27: "C"): only his own calendars can be changed; the message names the event exactly.
+  const byId = (id) => evs.find((e) => e.id === id);
+  expect(W, ['work:w0', 'class:cw', 'gym:g1', 'main:din'].every((id) => byId(id) && byId(id).mine), 'events on his own calendars should be editable');
+  expect(W, !Plan.mine('storage') && !Plan.mine('bb') && !Plan.mine('someone@example.com') && !Plan.mine('x@import.calendar.google.com'), 'a shared calendar (or one Plan doesn\'t know) must not be editable');
+  expect(W, Plan.eventsOf({ x: { name: 'Friend calendar', events: [ev('f', 'Party', 0, 19, 0, 20, 0)] } })[0].mine === false, 'an event on a calendar that isn\'t his should not be editable');
+  expect(W, Plan.hhmm(Plan.wallMs(TODAY, '15:45')) === '15:45' && Plan.hhmm(Plan.wallMs('2027-03-14', '03:30')) === '03:30', 'a time put in should mean that time in Alaska, also on the day the clocks change');
+  const cw = byId('class:cw');
+  const to = { name: cw.name, allDay: false, place: 'Library', start: new Date(Plan.wallMs(TODAY, '15:45')).toISOString(), end: new Date(Plan.wallMs(TODAY, '16:45')).toISOString() };
+  const msg = Plan.editNote(cw, to, 'Bring the workbook');
+  expect(W, msg && /calendar class, event cw/.test(msg.text) && /start 3:30 PM → 3:45 PM/.test(msg.text) && /end 4:30 PM → 4:45 PM/.test(msg.text) && /place \(none\) → "Library"/.test(msg.text) &&
+    /add the note "Bring the workbook"/.test(msg.text) && /only this one event/.test(msg.text), 'the edit message should name the calendar and event and each old and new value (got ' + (msg && msg.text) + ')');
+  expect(W, msg && !/\(calendar |event cw/.test(msg.show), 'the short words shown to Josh should leave the ids out (got ' + (msg && msg.show) + ')');
+  expect(W, Plan.editNote(cw, { name: cw.name, allDay: false, place: '', start: new Date(cw.start).toISOString(), end: new Date(cw.end).toISOString() }, '') === null, 'saving with nothing changed should send nothing');
+  const moved = Plan.editNote(cw, Object.assign({}, to, { place: '', start: new Date(cw.start + 864e5).toISOString(), end: new Date(cw.end + 864e5).toISOString() }), '');
+  expect(W, moved && /day .+ → /.test(moved.text) && !/start|end/.test(moved.text.split('):')[1]), 'moving only the day should say only the day (got ' + (moved && moved.text) + ')');
+  const waiting = { items: [{ id: 'n1', page: 'plan', status: 'waiting', text: msg.text, edit: { cal: 'class', ev: 'cw', show: msg.show, to } }] };
+  const over = Plan.withEdits(evs, waiting).find((e) => e.id === 'class:cw');
+  expect(W, over && over.sync && over.place === 'Library' && over.start === Date.parse(to.start) && over.end === Date.parse(to.end), 'a waiting edit should show its new values with the waiting-to-sync mark');
+  expect(W, !Plan.withEdits(evs, { items: [Object.assign({}, waiting.items[0], { status: 'done' })] }).find((e) => e.id === 'class:cw').sync, 'an edit Claude has done should stop showing as waiting');
+  const synced = JSON.parse(JSON.stringify(CALENDAR));
+  Object.assign(synced.class.events.find((e) => e.id === 'cw'), { location: 'Library', start: { dateTime: to.start }, end: { dateTime: to.end } });
+  expect(W, !Plan.withEdits(Plan.eventsOf(synced), waiting).find((e) => e.id === 'class:cw').sync, 'the mark should go once the calendar copy shows the change');
+  const allDayTo = { name: 'Dorm Night', allDay: true, place: '', from: Plan.addDays(TODAY, 2), to: Plan.addDays(TODAY, 3) };
+  const dorm = Plan.withEdits(evs, { items: [{ page: 'plan', status: 'waiting', edit: { cal: 'class', ev: 'dorm', to: allDayTo } }] }).find((e) => e.id === 'class:dorm');
+  expect(W, dorm && dorm.sync && dorm.from === allDayTo.from && dorm.to === allDayTo.to && !('start' in dorm), 'an all-day event moved to another day should show on that day');
 }
 
 // ---- Saving, without a browser: a made-up data box that can say no, change under us, or lose a reply ----
@@ -936,6 +961,117 @@ async function pinCheck(browser, base, scheme, size, extra, edges) {
   await tap('[data-fi-tab="spending"]:visible');
   await settle(pg, 250);
   expect(where, !(await tile()), 'buying the pinned item should take its card off Spending');
+  await ctx.close();
+}
+// Edit event on Plan (his pick, Nov 27: design C). On sample data with a key that can save, plus one shared calendar:
+// a plain tap still only shows the name, holding one of his events opens Edit event (no Delete), Save writes one waiting
+// Plan message naming the event and shows the new values with the "waiting to sync" mark, the calendar copy is never
+// written, holding a shared event opens nothing, and the mark goes once the calendar copy shows the change.
+async function editCheck(browser, base, scheme, size, extra, edges) {
+  const pcSize = size.W > 1000;
+  const where = scheme + (pcSize ? ' PC' : '') + ' Plan edit event';
+  const ctx = await newContext(browser, scheme, size, extra);
+  await ctx.addInitScript(() => { window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = async () => false; });
+  const cal = ctx.box.files['data/calendar.json'];
+  cal.friend = Object.assign({ name: 'Friend calendar', events: [ev('fp', 'Friend party', 0, 19, 0, 20, 0)] }, RANGE);
+  const pg = await ctx.newPage();
+  const tap = (sel) => (extra.hasTouch ? pg.tap(sel) : pg.click(sel));
+  const hold = async (sel) => {
+    await pg.evaluate((sel) => document.querySelector(sel).scrollIntoView({ block: 'center' }), sel);
+    await settle(pg, 200);
+    const b = await pg.locator(sel).first().boundingBox();
+    await pg.mouse.move(b.x + b.width / 2, b.y + Math.min(b.height / 2, 12));
+    await pg.mouse.down();
+    await pg.waitForTimeout(750);
+    await pg.mouse.up();
+    await settle(pg, 300);
+  };
+  const sheetUp = () => pg.evaluate(() => !document.getElementById('sheet-evedit').hidden);
+  await pg.goto(base);
+  if (edges) await pg.addStyleTag({ content: edges });
+  await pg.waitForFunction(() => document.documentElement.dataset.loaded);
+  await pg.fill('#connect-key', 'saving-key');
+  await tap('#connect-go');
+  await pg.waitForFunction(() => document.documentElement.dataset.loaded === 'yes', null, { timeout: 8000 }).catch(() => problem(where, 'the Hub did not open with the saving key'));
+  await closeMissed(pg);
+  await tap('.tab[data-tab="plan"]');
+  await settle(pg);
+  await planReady(pg);
+  if (!pcSize) { await tap('[data-view-pick="day"]:visible'); await settle(pg, 250); }
+  const cw = '.pl-grid [data-ev="class:cw"]';
+  // A plain tap still just shows the name.
+  await pg.evaluate((sel) => document.querySelector(sel).scrollIntoView({ block: 'center' }), cw);
+  await settle(pg, 200);
+  await tap(cw);
+  await settle(pg, 250);
+  const tip = await pg.evaluate(() => { const b = document.querySelector('.pl-bubble'); return !b.hidden && b.textContent; });
+  expect(where, /Classwork Time/.test(tip || '') && !(await sheetUp()), 'a plain tap should still just show the name (got ' + JSON.stringify(tip) + ')');
+  // Holding a shared event opens nothing.
+  await hold('.pl-grid [data-ev="friend:fp"]');
+  const shared = await pg.evaluate(() => { const b = document.querySelector('.pl-bubble'); return !b.hidden && b.textContent; });
+  expect(where, !(await sheetUp()) && /shared calendar/.test(shared || ''), 'holding an event on a shared calendar should not open the edit sheet, and should say why (got ' + JSON.stringify(shared) + ')');
+  // Holding his own event opens Edit event, filled in.
+  await hold(cw);
+  expect(where, await sheetUp(), 'holding an event should open Edit event');
+  const form = await pg.evaluate(() => {
+    const s = document.getElementById('sheet-evedit');
+    const v = (id) => (document.getElementById(id) || {}).value;
+    const labels = Array.from(s.querySelectorAll('.fld > span')).filter((x) => x.offsetParent).map((x) => x.textContent.trim());
+    return { title: s.querySelector('h2').textContent, name: v('ev-name'), start: v('ev-start'), end: v('ev-end'), place: v('ev-place'), labels,
+      save: !!s.querySelector('button[type="submit"]'), del: /delete|remove/i.test(s.textContent), bubble: !document.querySelector('.pl-bubble').hidden };
+  });
+  expect(where, form.title === 'Edit event' && form.name === 'Classwork Time' && form.start === '15:30' && form.end === '16:30', 'Edit event should open filled in with the event (got ' + JSON.stringify(form) + ')');
+  expect(where, form.labels.join() === 'Name,Day,Start,End,Place,Note' && form.save && !form.del, 'the sheet should hold name, day, start, end, place, note and Save, with no Delete (got ' + form.labels.join() + ')');
+  expect(where, !form.bubble, 'the click that ends a hold should not also show the name bubble');
+  await lookSheet(pg, where + ' sheet', size, '#sheet-evedit');
+  await pg.screenshot({ path: path.join(OUT, scheme + (pcSize ? '-pc' : '') + '-plan-edit-sheet.png') });
+  // A new start keeps the length; the end can't come before the start.
+  await pg.fill('#ev-start', '15:45');
+  await pg.dispatchEvent('#ev-start', 'change');
+  expect(where, (await pg.inputValue('#ev-end')) === '16:45', 'a new start should keep the event\'s length (end is ' + (await pg.inputValue('#ev-end')) + ')');
+  await pg.fill('#ev-end', '15:00');
+  await pg.dispatchEvent('#ev-end', 'change');
+  await tap('#evedit-form button[type="submit"]');
+  await settle(pg, 250);
+  expect(where, (await sheetUp()) && await pg.locator('#ev-err').isVisible(), 'an end before the start should be refused with a line saying so');
+  await pg.fill('#ev-end', '16:45');
+  await pg.fill('#ev-place', 'Library');
+  await tap('#evedit-form button[type="submit"]');
+  await settle(pg, 500);
+  expect(where, !(await sheetUp()), 'Save should close the sheet');
+  const blk = await pg.evaluate(() => { const b = document.querySelector('.pl-grid [data-ev="class:cw"]'); return b && { sync: b.classList.contains('sync'), time: b.dataset.time, mark: !!b.querySelector('.pl-sync svg') }; });
+  expect(where, blk && blk.sync && blk.mark && blk.time === '3:45 PM – 4:45 PM', 'the event should show its new time with the waiting-to-sync mark (got ' + JSON.stringify(blk) + ')');
+  await pg.evaluate((sel) => document.querySelector(sel).scrollIntoView({ block: 'center' }), cw);
+  await settle(pg, 200);
+  await look(pg, where + ' waiting to sync', size);
+  await pg.screenshot({ path: path.join(OUT, scheme + (pcSize ? '-pc' : '') + '-plan-waiting-sync.png') });
+  await tap(cw);
+  await settle(pg, 250);
+  expect(where, /Waiting to sync/.test(await pg.evaluate(() => document.querySelector('.pl-bubble').textContent)), 'tapping a changed event should say it\'s waiting to sync');
+  await settle(pg, 1200);
+  const notes = (ctx.box.files['data/notes.json'] || { items: [] }).items;
+  const n = notes[notes.length - 1] || {};
+  expect(where, notes.length === 1 && n.page === 'plan' && n.status === 'waiting' && n.edit && n.edit.cal === 'class' && n.edit.ev === 'cw', 'Save should write one waiting Plan message for that event (got ' + JSON.stringify(n).slice(0, 300) + ')');
+  expect(where, /^Change "Classwork Time" on .+ \(calendar class, event cw\): start 3:30 PM → 3:45 PM; end 4:30 PM → 4:45 PM; place \(none\) → "Library"\. Change only this one event/.test(n.text || ''), 'the message should name the event exactly with each old and new value (got ' + n.text + ')');
+  expect(where, JSON.stringify(ctx.box.files['data/calendar.json'].class) === JSON.stringify(CALENDAR.class) && !ctx.badPaths.length, 'Edit event must never write the calendar copy (wrote: ' + ctx.badPaths.join() + ')');
+  // On a PC the week's block opens it too.
+  if (pcSize) {
+    await hold('.pl-wgrid [data-wev="main:din"]');
+    expect(where, await sheetUp() && (await pg.inputValue('#ev-name')) === 'Creekside Eatery Dinner', 'holding a block in the week should open Edit event for it');
+    await tap('#sheet-evedit [data-close]');
+    await settle(pg, 200);
+  }
+  // The robot's next calendar copy shows the change: the mark goes.
+  Object.assign(ctx.box.files['data/calendar.json'].class.events.find((e) => e.id === 'cw'), { location: 'Library', start: { dateTime: n.edit.to.start }, end: { dateTime: n.edit.to.end } });
+  ctx.box.bump('data/calendar.json');
+  await pg.reload();
+  await pg.waitForFunction(() => document.documentElement.dataset.loaded === 'yes', null, { timeout: 8000 }).catch(() => {});
+  await closeMissed(pg);
+  await planReady(pg);
+  await pg.waitForFunction(() => document.documentElement.dataset.finance === 'ready', null, { timeout: 8000 }).catch(() => {});
+  await settle(pg, 300);
+  const after = await pg.evaluate(() => { const b = document.querySelector('.pl-grid [data-ev="class:cw"]'); return b && { sync: b.classList.contains('sync'), time: b.dataset.time }; });
+  expect(where, after && !after.sync && after.time === '3:45 PM – 4:45 PM', 'once the calendar copy shows the change, the waiting mark should go (got ' + JSON.stringify(after) + ')');
   await ctx.close();
 }
 // ---- The data key's Face ID lock (Josh's pick, Nov 26), with a made-up Face ID that works like an iPhone's ----
@@ -2690,8 +2826,10 @@ async function run() {
     await pctx.close();
     await savingsTags(browser, base, scheme, phone, { hasTouch: true, isMobile: true }, edges);
     await pinCheck(browser, base, scheme, phone, { hasTouch: true, isMobile: true }, edges);
+    await editCheck(browser, base, scheme, phone, { hasTouch: true, isMobile: true }, edges);
     await savingsTags(browser, base, scheme, pc, {}, '');
     await pinCheck(browser, base, scheme, pc, {}, '');
+    await editCheck(browser, base, scheme, pc, {}, '');
   }
 
   // 8. Saving, the way Josh will do it: a key that can only read first, then Settings > Change key.

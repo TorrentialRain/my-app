@@ -145,7 +145,7 @@
       unpin: 'Take a wishlist item\'s pin off Spending',
       addRule: 'Make a store rule for ' + ((c.rule || {}).store || 'a store'),
       undoRule: 'Undo a store rule',
-      addNote: 'Send the note "' + ((c.note || {}).text || '').slice(0, 40) + '"',
+      addNote: (c.note || {}).edit ? 'Change "' + ((c.note.edit.to || {}).name || 'an event') + '" on your calendar' : 'Send the note "' + ((c.note || {}).text || '').slice(0, 40) + '"',
     })[c.type] || 'A Finance change';
   }
 
