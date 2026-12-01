@@ -1067,7 +1067,10 @@ async function editCheck(browser, base, scheme, size, extra, edges) {
   await pg.reload();
   await pg.waitForFunction(() => document.documentElement.dataset.loaded === 'yes', null, { timeout: 8000 }).catch(() => {});
   await closeMissed(pg);
+  await tap('.tab[data-tab="plan"]');
+  await settle(pg);
   await planReady(pg);
+  if (!pcSize && (await pg.locator('.pl-wrap').getAttribute('data-view')) !== 'day') { await tap('[data-view-pick="day"]:visible'); await settle(pg, 250); }
   await pg.waitForFunction(() => document.documentElement.dataset.finance === 'ready', null, { timeout: 8000 }).catch(() => {});
   await settle(pg, 300);
   const after = await pg.evaluate(() => { const b = document.querySelector('.pl-grid [data-ev="class:cw"]'); return b && { sync: b.classList.contains('sync'), time: b.dataset.time }; });
