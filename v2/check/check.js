@@ -902,7 +902,7 @@ async function pinCheck(browser, base, scheme, size, extra, edges) {
     expect(where, (fin().saved || 0) === 40, 'the $10 set aside should be saved to the money file (saved is ' + fin().saved + ')');
   }
   // The round pin button takes it off Spending and puts it back.
-  await tap('.fi-tabs [data-fi-tab="wishlists"]');
+  await tap('[data-fi-tab="wishlists"]:visible');
   await settle(pg, 250);
   await pg.evaluate(() => document.querySelector('#page-finance .fi-wish[data-wish="w1"]').scrollIntoView({ block: 'center' }));
   await settle(pg, 150);
@@ -912,28 +912,28 @@ async function pinCheck(browser, base, scheme, size, extra, edges) {
   await settle(pg, 500);
   const off = await pg.evaluate(() => { const b = document.querySelector('#page-finance [data-wish-pin="w1"]'); return { pressed: b && b.getAttribute('aria-pressed'), line: !!document.querySelector('#page-finance .fi-wish[data-wish="w1"] .fi-pinned') }; });
   expect(where, off.pressed === 'false' && !off.line, 'tapping the pin should unpin it (got ' + JSON.stringify(off) + ')');
-  await tap('.fi-tabs [data-fi-tab="spending"]');
+  await tap('[data-fi-tab="spending"]:visible');
   await settle(pg, 250);
   expect(where, !(await tile()), 'an unpinned item should leave Spending');
   await settle(pg, 800);
   expect(where, fin().pinned === false, 'unpinning should save pinned: false (got ' + JSON.stringify(fin().pinned) + ')');
-  await tap('.fi-tabs [data-fi-tab="wishlists"]');
+  await tap('[data-fi-tab="wishlists"]:visible');
   await settle(pg, 250);
   await tap('#page-finance [data-wish-pin="w1"]');
   await settle(pg, 500);
-  await tap('.fi-tabs [data-fi-tab="spending"]');
+  await tap('[data-fi-tab="spending"]:visible');
   await settle(pg, 250);
   expect(where, !!(await tile()), 'pinning it again should bring its card back to Spending');
   await settle(pg, 800);
   expect(where, /^\d{4}-\d{2}-\d{2}$/.test(String(fin().pinned)), 'pinning should save the day it was pinned (got ' + JSON.stringify(fin().pinned) + ')');
   // Bought it takes the card away.
-  await tap('.fi-tabs [data-fi-tab="wishlists"]');
+  await tap('[data-fi-tab="wishlists"]:visible');
   await settle(pg, 250);
   await tap('#page-finance [data-bought="w1"]');
   await settle(pg, 250);
   await tap('#sheet-fin [data-bought-yes="w1"]');
   await settle(pg, 400);
-  await tap('.fi-tabs [data-fi-tab="spending"]');
+  await tap('[data-fi-tab="spending"]:visible');
   await settle(pg, 250);
   expect(where, !(await tile()), 'buying the pinned item should take its card off Spending');
   await ctx.close();

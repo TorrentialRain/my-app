@@ -928,8 +928,8 @@ body.dragging .td-fabs { visibility: hidden; }
   .fi-grid.fi-pins { padding-top: 36px; }
   /* While anything is pinned the buckets get a little shorter, and 3 or more pins sit three across,
      so Spending still fits on one screen. */
-  .fi-buckets.pinned .fi-grid { row-gap: 30px; }
-  .fi-buckets.pinned .fi-grid.fi-pins { padding-top: 30px; }
+  .fi-buckets.pinned .fi-grid { row-gap: 28px; }
+  .fi-buckets.pinned .fi-grid.fi-pins { padding-top: 28px; }
   .fi-buckets.pinned .fi-tile { min-height: 100px; padding: 30px 14px 12px; }
   .fi-buckets.pinned .fi-ticon { width: 44px; height: 44px; top: -18px; }
   .fi-grid.fi-pins.many { grid-template-columns: repeat(3, minmax(0, 1fr)); }
