@@ -23,6 +23,7 @@
     spoils: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
     invest: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    pin: '<path d="M9 3.5h6l-1 5.5 3.5 3.5h-11L10 9z"/><path d="M12 12.5v8"/>',
     chev: '<path d="M6 9l6 6 6-6"/>',
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
   };
@@ -350,6 +351,13 @@
       const openHere = openTile && rowEnd && [tiles[i - (i % 2)], tiles[i]].some((x) => x && x.key === openTile);
       if (openHere) html += tileInfo(tiles.find((x) => x.key === openTile));
     });
+    // Pinned wishlist items, each its own bucket card after the others, filling toward the price with the money set
+    // aside for it (his picks: A, Nov 27; "Set aside (1)", Dec 1). Tapping one sets money aside for it.
+    for (const w of W.wish.open.filter((x) => x.pinCard)) {
+      html += '<button type="button" class="fi-tile g-wants fi-pintile" data-pin-tile="' + esc(w.id) + '" aria-label="' + esc(w.name) + ', pinned from your wishlist: ' + M.money(w.saved) + ' of ' + M.money(w.amount) + ' set aside. Tap to set money aside.">' +
+        '<span class="fi-ticon g-wants">' + ic(ICON.wishlists, 22) + '</span><span class="fi-fill" aria-hidden="true"><i style="height:' + (w.share * 100).toFixed(1) + '%"></i></span>' +
+        '<span class="fi-tname">' + esc(w.name) + ' <span class="fi-pinmark" aria-hidden="true">' + ic(ICON.pin, 14) + '</span></span><span class="fi-tamt">' + M.money(w.saved) + '</span><span class="fi-tsub">Set aside of ' + M.money(w.amount) + '</span></button>';
+    }
     const NC = Bd.notCovered || {};
     const gaps = [['planned', ' of your Quick-Budget plans'], ['wish', ' set aside for wishlists'], ['subs', ' of Subscriptions'], ['gas', ' of Gas'], ['more', ' more']]
       .filter(([k]) => NC[k] > 0.005).map(([k, w]) => M.money(NC[k]) + w);
@@ -453,7 +461,9 @@
         '<span class="fi-wicon" aria-hidden="true">' + ic(ICON.wishlists, 24) + '</span>' +
         '<h2>' + esc(i.name) + '</h2><p class="fi-wamt"><b>' + M.money(i.saved) + '</b> of ' + M.money(i.amount) + ' set aside</p>' +
         '<span class="fi-bar fi-wishbar"><i style="width:' + (i.share * 100).toFixed(1) + '%"></i></span>' + moves +
-        '<div class="fi-btns"><button type="button" class="fi-small" data-bought="' + esc(i.id) + '">Bought it</button></div></section>';
+        (i.pinned ? '<p class="fi-pinned">Pinned to Spending</p>' : '') +
+        '<div class="fi-btns"><button type="button" class="fi-small" data-bought="' + esc(i.id) + '">Bought it</button>' +
+        '<button type="button" class="fi-pin' + (i.pinned ? ' on' : '') + '" data-pin="' + esc(i.id) + '" aria-pressed="' + i.pinned + '" aria-label="' + (i.pinned ? 'Pinned to Spending' : 'Pin to Spending') + '">' + ic(ICON.pin, 20) + '</button></div></section>';
     }).join('');
     const bought = Wl.bought.length ? '<section class="fi-card fi-last"><button type="button" class="fi-fold" data-show-bought aria-expanded="' + showBought + '">Bought and archived · ' + Wl.bought.length + ic(ICON.chev, 18) + '</button>' +
       (showBought ? '<ul class="fi-list">' + Wl.bought.map((i) => '<li><span>' + esc(i.name) + '</span><span>' + (i.bought ? M.monthDay(i.bought) : '') + '</span></li>').join('') + '</ul>' : '') + '</section>' : '';
@@ -618,6 +628,8 @@
     if (b.hasAttribute('data-add-wish')) { addWishSheet(); return; }
     if (b.hasAttribute('data-aside-pick')) { asideSheet(); return; }
     if (b.dataset.bought) { boughtSheet(b.dataset.bought); return; }
+    if (b.dataset.pin) { const w = W.wish.open.find((x) => x.id === b.dataset.pin); if (w) add({ type: w.pinned ? 'unpin' : 'pin', itemId: w.id, on: M.todayISO() }); return; }
+    if (b.dataset.pinTile) { asideSheet(b.dataset.pinTile); return; }
     if (b.hasAttribute('data-show-bought')) { showBought = !showBought; render(); return; }
     if (b.hasAttribute('data-show-paid')) { showPaid = !showPaid; render(); return; }
     if (b.hasAttribute('data-show-back')) { showBack = !showBack; render(); return; }

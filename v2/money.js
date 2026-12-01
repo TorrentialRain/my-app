@@ -589,9 +589,13 @@
     if (isNaN(d)) return null;
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
-  function wishlists(fin) {
+  // pinned: shown on Spending as its own bucket card (his pick A, Nov 27; built Dec 1). Once a charge is marked as spent
+  // on the item (wish set to its id), the card goes away even before Bought it is tapped, like a bought item.
+  function wishlists(fin, months) {
     const items = wishItems(fin);
+    const spentOn = new Set(months ? allTx(months).filter((t) => t.a < 0 && typeof t.wish === 'string').map((t) => t.wish) : []);
     const open = items.filter((i) => !i.bought).map((i) => ({ id: i.id, list: i.list, listName: i.listName, name: i.name, amount: +i.amount || 0, saved: +i.saved || 0,
+      pinned: !!i.pinned, pinCard: !!i.pinned && !spentOn.has(i.id),
       share: +i.amount > 0 ? Math.min(1, (+i.saved || 0) / +i.amount) : 0, from: (i.setAside || []).map((s) => ({ paycheck: s.paycheck, amount: +s.amount, label: s.label || '', inPot: s.in || '', day: moveDay(s) })) }));
     return { open, bought: items.filter((i) => i.bought), setAside: r2(open.reduce((s, i) => s + i.saved, 0)), lists: (((fin && fin.wishlists) || {}).lists || []).map((l) => ({ id: l.id, name: l.name })) };
   }
@@ -610,7 +614,7 @@
     const periods = payPeriods(fin, months, today);
     const savings = savingsTotal(fin);
     return {
-      today, bal, budget: B, debts: D, wish: wishlists(fin), periods,
+      today, bal, budget: B, debts: D, wish: wishlists(fin, months), periods,
       savingsLine: bal ? savingsLine(fin, months, bal, savings.total) : null,
       nextPaycheck: nextPaycheck(tx, rules, today),
       paydays: paychecks(tx, rules, today).map((t) => ({ day: t.d, amount: t.a })),

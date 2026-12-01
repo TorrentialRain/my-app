@@ -822,7 +822,13 @@ body.dragging .td-fabs { visibility: hidden; }
 .fi-moves { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .fi-move { font-size: 13px; line-height: 18px; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .fi-move b { color: var(--ink); font-weight: 600; }
-.fi-wish .fi-btns { margin-top: 4px; }
+.fi-wish .fi-btns { margin-top: 4px; align-items: center; }
+/* The round pin beside Bought it (his pick A, Nov 27): filled when the item is pinned to Spending. */
+.fi-pin { width: 44px; height: 44px; flex: none; border: 0; border-radius: 22px; background: var(--chip); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
+.fi-pin.on { background: var(--on); color: var(--on-ink); }
+.fi-pin.on svg { fill: currentColor; }
+.fi-pinned { margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--deep); }
+.fi-pinmark { display: inline-flex; vertical-align: -1px; color: var(--wants); }
 .fi-wgrid + .fi-last { margin-top: 14px; }
 /* The round + floats bottom right like TO-DO's, held at the bottom of the screen while the page scrolls. It keeps its
    own room under the last card, so at the end of the page it sits below everything. */

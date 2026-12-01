@@ -74,6 +74,24 @@
         f.wishlists.updatedAt = c.at;
       }
     } },
+    // Pin a wishlist item to Spending as its own bucket card, or take the pin off (his pick A, Nov 27; built Dec 1).
+    // pinned holds the day it was pinned; unpinning sets it to false, so the file never shrinks.
+    pin: { file: 'fin', put(f, c) {
+      for (const l of ((f.wishlists || {}).lists || [])) for (const i of (l.items || [])) {
+        if (i.id !== c.itemId || has(i, c.id)) continue;
+        i.pinned = c.on || c.at.slice(0, 10);
+        stamp(i, c.id);
+        f.wishlists.updatedAt = c.at;
+      }
+    } },
+    unpin: { file: 'fin', put(f, c) {
+      for (const l of ((f.wishlists || {}).lists || [])) for (const i of (l.items || [])) {
+        if (i.id !== c.itemId || has(i, c.id)) continue;
+        i.pinned = false;
+        stamp(i, c.id);
+        f.wishlists.updatedAt = c.at;
+      }
+    } },
     // A store rule from his own answer. Undo switches it off (it stays in the list, so nothing shrinks).
     addRule: { file: 'fin', put(f, c) {
       f.storeRules = f.storeRules || { items: [] };
@@ -123,6 +141,8 @@
       addWish: 'Add "' + ((c.item || {}).name || '') + '" to a wishlist',
       setAside: 'Set money aside for a wishlist item',
       bought: 'Mark a wishlist item bought',
+      pin: 'Pin a wishlist item to Spending',
+      unpin: 'Take a wishlist item\'s pin off Spending',
       addRule: 'Make a store rule for ' + ((c.rule || {}).store || 'a store'),
       undoRule: 'Undo a store rule',
       addNote: 'Send the note "' + ((c.note || {}).text || '').slice(0, 40) + '"',

@@ -119,7 +119,7 @@ const FIN = {
   debts: { items: [{ id: 'd1', name: 'Sample phone plan', owedTo: 'Sample Wireless', owed: 120, total: 200 }, { id: 'd2', name: 'Paid back a friend', owedTo: 'Sample Friend', owed: 0, total: 50 },
     { id: 'd3', name: 'Lent to Sample Friend', owedBy: 'Sample Friend', owed: 40, total: 40, toJosh: true, source: 'email' }],
     payments: [{ id: 'p1', debtId: 'd1', name: 'Sample phone plan', amount: 40, due: dayN(5), paid: false }, { id: 'p3', debtId: 'd3', name: 'Lent to Sample Friend', amount: 40, due: dayN(7), paid: false }] },
-  wishlists: { lists: [{ id: 'l_tech', name: 'Tech', items: [{ id: 'w1', name: 'Sample laptop', amount: 600, saved: 30, setAside: [{ amount: 30, paycheck: dayN(-6), at: at(-1) }] }, { id: 'w2', name: 'Old headphones', amount: 80, saved: 80, bought: dayN(-10) }] }] },
+  wishlists: { lists: [{ id: 'l_tech', name: 'Tech', items: [{ id: 'w1', name: 'Sample laptop', amount: 600, saved: 30, pinned: dayN(-2), setAside: [{ amount: 30, paycheck: dayN(-6), at: at(-1) }] }, { id: 'w2', name: 'Old headphones', amount: 80, saved: 80, bought: dayN(-10) }] }] },
   exceptions: { items: [{ id: 'x1', name: 'Concert ticket', amount: 45, bucket: '30', when: dayN(8) }] },
   storeRules: { items: [{ id: 'r1', store: 'Corner Store', cat: 'groceries', u: '50', at: at(-3) }] },
 };
@@ -449,6 +449,21 @@ function finRules() {
   const r = FinSave.apply('fin', FIN, [{ id: 'c3', at: at(0), type: 'undoRule', ruleId: 'r1' }]);
   expect(F, r.storeRules.items.length === 1 && r.storeRules.items[0].undone, 'undoing a store rule should switch it off, not delete it');
   expect(F, FinSave.size(r) >= FinSave.size(FIN), 'undoing a store rule made the money file smaller');
+  // Pin a wishlist item to Spending (his pick, Dec 1: design A, filled by Set aside). The field is "pinned" on the
+  // item: the day it was pinned, or false once unpinned (never deleted, so a save never shrinks the file).
+  const w1Of = (f) => f.wishlists.lists[0].items.find((i) => i.id === 'w1');
+  const unpinned = FinSave.apply('fin', FIN, [{ id: 'cp1', at: at(0), type: 'unpin', itemId: 'w1' }]);
+  expect(F, w1Of(unpinned).pinned === false, 'unpinning should set pinned to false (got ' + JSON.stringify(w1Of(unpinned).pinned) + ')');
+  expect(F, FinSave.size(unpinned) >= FinSave.size(FIN), 'unpinning made the money file smaller');
+  const pinned = FinSave.apply('fin', unpinned, [{ id: 'cp2', at: at(0), type: 'pin', itemId: 'w1', on: TODAY }]);
+  expect(F, w1Of(pinned).pinned === TODAY, 'pinning should save the day it was pinned (got ' + JSON.stringify(w1Of(pinned).pinned) + ')');
+  expect(F, FinSave.size(FinSave.apply('fin', pinned, [{ id: 'cp2', at: at(0), type: 'pin', itemId: 'w1', on: TODAY }])) === FinSave.size(pinned), 'pinning the same item twice changed the file');
+  const pw = Money.wishlists(FIN, MONTHS).open.find((i) => i.id === 'w1');
+  expect(F, pw && pw.pinned && pw.pinCard, 'a pinned item should get its own card on Spending');
+  const boughtM = JSON.parse(JSON.stringify(MONTHS)); (boughtM[TODAY.slice(0, 7)] = boughtM[TODAY.slice(0, 7)] || { txns: [] }).txns.push({ id: 'tw1', d: TODAY, a: -599.99, k: 'First National Bank Alaska', s: 'Laptop store', wish: 'w1' });
+  const bw = Money.wishlists(FIN, boughtM).open.find((i) => i.id === 'w1');
+  expect(F, bw && !bw.pinCard, 'a charge marked as the pinned item should take its card off Spending');
+  expect(F, !Money.wishlists(unpinned, MONTHS).open.find((i) => i.id === 'w1').pinCard, 'an unpinned item should have no card on Spending');
 }
 
 async function saveRules() {
@@ -821,6 +836,100 @@ async function newContext(browser, scheme, size, extra) {
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: { sha: box.ver[p] } }) });
   });
   return ctx;
+}
+// Pin a wishlist item to Spending (his pick, Dec 1: design A on the canvas, filled by Set aside). On sample data with
+// a key that can save: the pinned card shows after the buckets, tapping it opens Set money aside for that item and the
+// card fills, the round pin button takes it off and puts it back, and Bought it takes it away.
+async function pinCheck(browser, base, scheme, size, extra, edges) {
+  const where = scheme + (size.W > 1000 ? ' PC' : '') + ' pinned wishlist card';
+  const ctx = await newContext(browser, scheme, size, extra);
+  await ctx.addInitScript(() => { window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = async () => false; });
+  const pg = await ctx.newPage();
+  const tap = (sel) => (extra.hasTouch ? pg.tap(sel) : pg.click(sel));
+  await pg.goto(base);
+  if (edges) await pg.addStyleTag({ content: edges });
+  await pg.waitForFunction(() => document.documentElement.dataset.loaded);
+  await pg.fill('#connect-key', 'saving-key');
+  await tap('#connect-go');
+  await pg.waitForFunction(() => document.documentElement.dataset.loaded === 'yes', null, { timeout: 8000 }).catch(() => problem(where, 'the Hub did not open with the saving key'));
+  await closeMissed(pg);
+  await tap('.tab[data-tab="finance"]');
+  await settle(pg);
+  await finReady(pg);
+  const tile = () => pg.evaluate(() => {
+    const t = document.querySelector('#page-finance [data-pin-tile="w1"]');
+    if (!t) return null;
+    const all = Array.from(document.querySelectorAll('#page-finance .fi-buckets .fi-tile'));
+    const r = t.getBoundingClientRect(), o = all.find((x) => x !== t && !x.dataset.pinTile), orr = o && o.getBoundingClientRect();
+    const fill = t.querySelector('.fi-fill i, .fi-fill');
+    return { amt: (t.querySelector('.fi-tamt') || {}).textContent, sub: (t.querySelector('.fi-tsub') || {}).textContent, name: (t.querySelector('.fi-tname') || {}).textContent.trim(),
+      mark: !!t.querySelector('.fi-pinmark svg'), last: all.indexOf(t) >= all.length - 2, fill: fill ? parseFloat(fill.style.height) || 0 : -1,
+      w: Math.round(r.width), h: Math.round(r.height), ow: orr ? Math.round(orr.width) : 0, oh: orr ? Math.round(orr.height) : 0 };
+  });
+  const fin = () => ctx.box.files['data/fin.json'].wishlists.lists[0].items.find((i) => i.id === 'w1');
+  let t = await tile();
+  expect(where, t && /Sample laptop/.test(t.name) && t.mark, 'a pinned item should show as its own card on Spending, with its name and a small pin (got ' + JSON.stringify(t) + ')');
+  if (t) {
+    expect(where, t.amt === '$30.00' && /of \$600\.00/.test(t.sub), 'the pinned card should show what\'s set aside of the price (got ' + t.amt + ' / ' + t.sub + ')');
+    expect(where, t.last, 'the pinned card should come after the other buckets');
+    expect(where, t.w === t.ow && t.h === t.oh, 'the pinned card should be the same size as the other buckets (' + t.w + 'x' + t.h + ' vs ' + t.ow + 'x' + t.oh + ')');
+    expect(where, Math.abs(t.fill - 5) < 0.6, 'the pinned card should be filled to 5% ($30 of $600), got ' + t.fill + '%');
+  }
+  await pg.evaluate(() => document.querySelector('#page-finance [data-pin-tile="w1"]').scrollIntoView({ block: 'center' }));
+  await settle(pg, 200);
+  await look(pg, where, size);
+  await pg.screenshot({ path: path.join(OUT, scheme + (size.W > 1000 ? '-pc' : '') + '-finance-pinned-card.png') });
+  // Tap the card: Set money aside opens for that item.
+  await tap('#page-finance [data-pin-tile="w1"]');
+  await settle(pg, 250);
+  const pick = await pg.evaluate(() => { const s = document.querySelector('#sheet-fin [data-aside-form] select[name="item"]'); return s ? s.value : null; });
+  expect(where, pick === 'w1', 'tapping the pinned card should open Set money aside for that item (got ' + pick + ')');
+  if (pick) {
+    await pg.fill('#sheet-fin [data-aside-form] input[name="amount"]', '10');
+    await tap('#sheet-fin [data-aside-form] button[type="submit"]');
+    await settle(pg, 600);
+    t = await tile();
+    expect(where, t && t.amt === '$40.00' && Math.abs(t.fill - 6.67) < 0.6, 'setting $10 aside should fill the pinned card to $40.00 (got ' + JSON.stringify(t && [t.amt, t.fill]) + ')');
+    await pg.waitForFunction(() => !document.documentElement.dataset.finSaving, null, { timeout: 4000 }).catch(() => {});
+    await settle(pg, 800);
+    expect(where, (fin().saved || 0) === 40, 'the $10 set aside should be saved to the money file (saved is ' + fin().saved + ')');
+  }
+  // The round pin button takes it off Spending and puts it back.
+  await tap('.fi-tabs [data-fi-tab="wishlists"]');
+  await settle(pg, 250);
+  await pg.evaluate(() => document.querySelector('#page-finance .fi-wish[data-wish="w1"]').scrollIntoView({ block: 'center' }));
+  await settle(pg, 150);
+  await look(pg, where + ' (Wishlists)', size);
+  await pg.screenshot({ path: path.join(OUT, scheme + (size.W > 1000 ? '-pc' : '') + '-finance-pin-button.png') });
+  await tap('#page-finance [data-pin="w1"]');
+  await settle(pg, 500);
+  const off = await pg.evaluate(() => { const b = document.querySelector('#page-finance [data-pin="w1"]'); return { pressed: b && b.getAttribute('aria-pressed'), line: !!document.querySelector('#page-finance .fi-wish[data-wish="w1"] .fi-pinned') }; });
+  expect(where, off.pressed === 'false' && !off.line, 'tapping the pin should unpin it (got ' + JSON.stringify(off) + ')');
+  await tap('.fi-tabs [data-fi-tab="spending"]');
+  await settle(pg, 250);
+  expect(where, !(await tile()), 'an unpinned item should leave Spending');
+  await settle(pg, 800);
+  expect(where, fin().pinned === false, 'unpinning should save pinned: false (got ' + JSON.stringify(fin().pinned) + ')');
+  await tap('.fi-tabs [data-fi-tab="wishlists"]');
+  await settle(pg, 250);
+  await tap('#page-finance [data-pin="w1"]');
+  await settle(pg, 500);
+  await tap('.fi-tabs [data-fi-tab="spending"]');
+  await settle(pg, 250);
+  expect(where, !!(await tile()), 'pinning it again should bring its card back to Spending');
+  await settle(pg, 800);
+  expect(where, /^\d{4}-\d{2}-\d{2}$/.test(String(fin().pinned)), 'pinning should save the day it was pinned (got ' + JSON.stringify(fin().pinned) + ')');
+  // Bought it takes the card away.
+  await tap('.fi-tabs [data-fi-tab="wishlists"]');
+  await settle(pg, 250);
+  await tap('#page-finance [data-bought="w1"]');
+  await settle(pg, 250);
+  await tap('#sheet-fin [data-bought-yes="w1"]');
+  await settle(pg, 400);
+  await tap('.fi-tabs [data-fi-tab="spending"]');
+  await settle(pg, 250);
+  expect(where, !(await tile()), 'buying the pinned item should take its card off Spending');
+  await ctx.close();
 }
 // ---- The data key's Face ID lock (Josh's pick, Nov 26), with a made-up Face ID that works like an iPhone's ----
 // Uses the made-up Face ID every check context has (see newContext).
@@ -1745,9 +1854,9 @@ async function pickersShowArrows(page, where) {
 // has every part of its mockup). A part that's missing or doesn't show fails the build. When a new mockup is drawn,
 // its parts go in this list before the page is built, so a part can't be left out without the check saying so.
 const MOCKUP = {
-  'finance-spending': [['.fi-chart .fi-graph', 'the graph'], ['.fi-two', 'Total balance and Savings balance'], ['.fi-buckets', 'the buckets'], ['.fi-pie', '"Where your money went"']],
+  'finance-spending': [['.fi-chart .fi-graph', 'the graph'], ['.fi-two', 'Total balance and Savings balance'], ['.fi-buckets', 'the buckets'], ['.fi-pie', '"Where your money went"'], ['[data-pin-tile]', 'the pinned wishlist card']],
   'finance-activity': [['text:Total balance', 'Total balance'], ['.fi-week', '"Spent the last 7 days"'], ['.fi-dayhead', 'a day heading'], ['.fi-row', 'a charge row'], ['[data-est]', 'the Estimate mark'], ['text:Store rules', 'Store rules']],
-  'finance-wishlists': [['.fi-wgrid', 'the wishlist items'], ['[data-aside-pick]', 'the round +'], ['[data-show-bought]', 'Bought and archived']],
+  'finance-wishlists': [['.fi-wgrid', 'the wishlist items'], ['[data-aside-pick]', 'the round +'], ['[data-pin]', 'the pin button'], ['[data-show-bought]', 'Bought and archived']],
   'finance-debt': [['text:Total owed', 'Total owed'], ['[data-add-debt]', 'the Add button'], ['.fi-debtcard', 'a debt card'], ['.fi-debtcard .fi-bar', 'the paid-off bar'], ['[data-owed-to-me]', '"Owed to you"'], ['[data-show-paid]', 'Paid off']],
   'finance-quick': [['[data-note-form]', 'the note box'], ['text:Planned', 'Planned']],
   'todo': [['.td-sub', 'the count line'], ['.td-list .card', 'a task card'], ['.td-fabs', 'the round +']],
@@ -1920,8 +2029,13 @@ async function wishParts(page, where) {
       }
       const lines = Array.from(c.querySelectorAll('.fi-move')).map((l) => l.textContent.trim());
       if (lines.length !== moves.length || lines.some((l) => !/(paycheck|savings|by hand|[A-Za-z]+, )/.test(l) || !/(January|February|March|April|May|June|July|August|September|October|November|December) \d/.test(l))) out.push(it.name + ': each move needs a line saying where it came from, with its date (got ' + JSON.stringify(lines) + ')');
-      const btns = Array.from(c.querySelectorAll('button')).map((b) => b.textContent.trim());
-      if (btns.join('|') !== 'Bought it') out.push(it.name + ': should keep only Bought it (got ' + btns.join(', ') + ')');
+      const btns = Array.from(c.querySelectorAll('button')).map((b) => b.textContent.trim() || b.getAttribute('aria-label'));
+      const pinWant = it.pinned ? 'Pinned to Spending' : 'Pin to Spending';
+      if (btns.join('|') !== 'Bought it|' + pinWant) out.push(it.name + ': should keep only Bought it and the round pin button (got ' + btns.join(', ') + ')');
+      const pb = c.querySelector('[data-pin]');
+      if (pb && pb.getAttribute('aria-pressed') !== String(!!it.pinned)) out.push(it.name + ': the pin button shows the wrong state');
+      if (pb) { const r = pb.getBoundingClientRect(); if (r.width < 44 || r.height < 44 || Math.abs(r.width - r.height) > 1) out.push(it.name + ': the pin button should be round and at least 44px (got ' + Math.round(r.width) + 'x' + Math.round(r.height) + ')'); }
+      if (!!c.querySelector('.fi-pinned') !== !!it.pinned) out.push(it.name + ': the "Pinned to Spending" line should show only when it\'s pinned');
       const fill = c.querySelector('.fi-fill i');
       if (!fill || !fill.style.height) out.push(it.name + ' should fill up like a bucket');
       const bar = c.querySelector('.fi-bar'), br = bar && bar.getBoundingClientRect();
@@ -2568,7 +2682,9 @@ async function run() {
     if (scheme === 'dark') await fillsScreen(browser, base, pp);
     await pctx.close();
     await savingsTags(browser, base, scheme, phone, { hasTouch: true, isMobile: true }, edges);
+    await pinCheck(browser, base, scheme, phone, { hasTouch: true, isMobile: true }, edges);
     await savingsTags(browser, base, scheme, pc, {}, '');
+    await pinCheck(browser, base, scheme, pc, {}, '');
   }
 
   // 8. Saving, the way Josh will do it: a key that can only read first, then Settings > Change key.
