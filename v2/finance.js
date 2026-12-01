@@ -353,8 +353,13 @@
     });
     // Pinned wishlist items, each its own bucket card after the others, filling toward the price with the money set
     // aside for it (his picks: A, Nov 27; "Set aside (1)", Dec 1). Tapping one sets money aside for it.
-    for (const w of W.wish.open.filter((x) => x.pinCard)) {
-      html += '<button type="button" class="fi-tile g-wants fi-pintile" data-pin-tile="' + esc(w.id) + '" aria-label="' + esc(w.name) + ', pinned from your wishlist: ' + M.money(w.saved) + ' of ' + M.money(w.amount) + ' set aside. Tap to set money aside.">' +
+    // They sit in their own row under the buckets, so a bucket's info line still opens under its own row. On a PC
+    // the buckets get a little shorter while anything is pinned, and 3 or more pins sit three across, so Spending
+    // still fits on one screen (his rule, Nov 26).
+    const pins = W.wish.open.filter((x) => x.pinCard);
+    let pinHtml = '';
+    for (const w of pins) {
+      pinHtml += '<button type="button" class="fi-tile g-wants fi-pintile" data-pin-tile="' + esc(w.id) + '" aria-label="' + esc(w.name) + ', pinned from your wishlist: ' + M.money(w.saved) + ' of ' + M.money(w.amount) + ' set aside. Tap to set money aside.">' +
         '<span class="fi-ticon g-wants">' + ic(ICON.wishlists, 22) + '</span><span class="fi-fill" aria-hidden="true"><i style="height:' + (w.share * 100).toFixed(1) + '%"></i></span>' +
         '<span class="fi-tname">' + esc(w.name) + ' <span class="fi-pinmark" aria-hidden="true">' + ic(ICON.pin, 14) + '</span></span><span class="fi-tamt">' + M.money(w.saved) + '</span><span class="fi-tsub">Set aside of ' + M.money(w.amount) + '</span></button>';
     }
@@ -363,7 +368,8 @@
       .filter(([k]) => NC[k] > 0.005).map(([k, w]) => M.money(NC[k]) + w);
     const gapText = gaps.length ? ' Not covered until payday: ' + (gaps.length > 1 ? gaps.slice(0, -1).join(', ') + ' and ' + gaps[gaps.length - 1] : gaps[0]) + '.' : '';
     const short = Bd.shortBy > 0.005 ? '<p class="fi-warn">Your accounts are ' + M.money(Bd.shortBy) + ' short of this paycheck\'s plan.' + gapText + '</p>' : '';
-    return '<section class="fi-card fi-buckets"><div class="fi-cardhead"><h2>Buckets</h2><span class="fi-note">Paycheck of ' + M.monthDay(Bd.P.start) + '</span></div>' + short + '<div class="fi-grid">' + html + '</div></section>';
+    if (pinHtml) html += '</div><div class="fi-grid fi-pins' + (pins.length > 2 ? ' many' : '') + '">' + pinHtml;
+    return '<section class="fi-card fi-buckets' + (pins.length ? ' pinned' : '') + '"><div class="fi-cardhead"><h2>Buckets</h2><span class="fi-note">Paycheck of ' + M.monthDay(Bd.P.start) + '</span></div>' + short + '<div class="fi-grid">' + html + '</div></section>';
   }
   function tileInfo(t) {
     if (!t) return '';
@@ -463,7 +469,7 @@
         '<span class="fi-bar fi-wishbar"><i style="width:' + (i.share * 100).toFixed(1) + '%"></i></span>' + moves +
         (i.pinned ? '<p class="fi-pinned">Pinned to Spending</p>' : '') +
         '<div class="fi-btns"><button type="button" class="fi-small" data-bought="' + esc(i.id) + '">Bought it</button>' +
-        '<button type="button" class="fi-pin' + (i.pinned ? ' on' : '') + '" data-pin="' + esc(i.id) + '" aria-pressed="' + i.pinned + '" aria-label="' + (i.pinned ? 'Pinned to Spending' : 'Pin to Spending') + '">' + ic(ICON.pin, 20) + '</button></div></section>';
+        '<button type="button" class="fi-pinbtn' + (i.pinned ? ' on' : '') + '" data-wish-pin="' + esc(i.id) + '" aria-pressed="' + i.pinned + '" aria-label="' + (i.pinned ? 'Pinned to Spending' : 'Pin to Spending') + '">' + ic(ICON.pin, 20) + '</button></div></section>';
     }).join('');
     const bought = Wl.bought.length ? '<section class="fi-card fi-last"><button type="button" class="fi-fold" data-show-bought aria-expanded="' + showBought + '">Bought and archived · ' + Wl.bought.length + ic(ICON.chev, 18) + '</button>' +
       (showBought ? '<ul class="fi-list">' + Wl.bought.map((i) => '<li><span>' + esc(i.name) + '</span><span>' + (i.bought ? M.monthDay(i.bought) : '') + '</span></li>').join('') + '</ul>' : '') + '</section>' : '';
@@ -600,7 +606,7 @@
     if (!open.length || !W.budget) return;
     const pick = open.find((x) => x.id === id) || open[0];
     openSheet('Set money aside', '<form class="fi-form" data-aside-form autocomplete="off">' +
-      '<label class="fld"><span>For</span><select name="item">' + open.map((i) => '<option value="' + esc(i.id) + '"' + (i.id === pick.id ? ' selected' : '') + '>' + esc(i.name) + ' · ' + M.money(i.saved) + ' of ' + M.money(i.amount) + '</option>').join('') + '</select></label>' +
+      '<label class="fld"><span>For</span><select name="wish">' + open.map((i) => '<option value="' + esc(i.id) + '"' + (i.id === pick.id ? ' selected' : '') + '>' + esc(i.name) + ' · ' + M.money(i.saved) + ' of ' + M.money(i.amount) + '</option>').join('') + '</select></label>' +
       '<label class="fld"><span>Amount</span><input name="amount" required inputmode="decimal" placeholder="For example: $25"></label>' +
       '<p class="hint">From the paycheck of ' + M.monthDay(W.budget.P.start) + '. It\'s held from then on, so it can\'t be spent by accident.</p>' +
       '<button type="submit" class="wide">Set aside</button></form>');
@@ -628,7 +634,7 @@
     if (b.hasAttribute('data-add-wish')) { addWishSheet(); return; }
     if (b.hasAttribute('data-aside-pick')) { asideSheet(); return; }
     if (b.dataset.bought) { boughtSheet(b.dataset.bought); return; }
-    if (b.dataset.pin) { const w = W.wish.open.find((x) => x.id === b.dataset.pin); if (w) add({ type: w.pinned ? 'unpin' : 'pin', itemId: w.id, on: M.todayISO() }); return; }
+    if (b.dataset.wishPin) { const w = W.wish.open.find((x) => x.id === b.dataset.wishPin); if (w) add({ type: w.pinned ? 'unpin' : 'pin', itemId: w.id, on: M.todayISO() }); return; }
     if (b.dataset.pinTile) { asideSheet(b.dataset.pinTile); return; }
     if (b.hasAttribute('data-show-bought')) { showBought = !showBought; render(); return; }
     if (b.hasAttribute('data-show-paid')) { showPaid = !showPaid; render(); return; }
@@ -677,9 +683,9 @@
       add({ type: 'addWish', listId: v('list'), item: { id: S.newId('w'), name: v('name'), amount: price, saved: 0, added: at } });
     } else if (f.hasAttribute('data-aside-form')) {
       const a = amt(v('amount'));
-      if (!a || !v('item')) { f.reportValidity(); return; }
+      if (!a || !v('wish')) { f.reportValidity(); return; }
       const d = new Date(), on = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-      add({ type: 'setAside', itemId: v('item'), amount: a, paycheck: W.budget.P.start, on });
+      add({ type: 'setAside', itemId: v('wish'), amount: a, paycheck: W.budget.P.start, on });
     } else return;
     if (fromMissed && f.dataset.fix) { missedSheet(); return; }
     closeSheet();

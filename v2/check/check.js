@@ -186,6 +186,13 @@ function stampRules() {
 }
 function rules() {
   console.log('Checking the TO-DO rules');
+  // No form field may be named after a built-in name on a form's list of fields (item, namedItem, length): the app reads
+  // fields as form.elements[name], which gives the built-in instead (found Dec 1: a picker named "item" meant Set aside
+  // never saved).
+  for (const f of fs.readdirSync(path.join(ROOT, 'v2')).filter((x) => /\.(js|html)$/.test(x))) {
+    const bad = fs.readFileSync(path.join(ROOT, 'v2', f), 'utf8').match(/name=\\?["'](item|namedItem|length)\\?["']/g);
+    if (bad) problem('forms', f + ' has a field named ' + bad[0] + ', which form.elements[...] can\'t read');
+  }
   const ids = (tab) => flat(tab).map(([id]) => id);
   expect('rules', same(ids('all'), ['b', 'a', 'm', 'c', 'l', 'd']), 'All should be soonest first, undated next, Waiting last: got ' + ids('all'));
   expect('rules', same(ids('jpn'), ['m', 'e']), 'JPN should hold its own task and the one moved to All: got ' + ids('jpn'));
@@ -861,7 +868,7 @@ async function pinCheck(browser, base, scheme, size, extra, edges) {
     if (!t) return null;
     const all = Array.from(document.querySelectorAll('#page-finance .fi-buckets .fi-tile'));
     const r = t.getBoundingClientRect(), o = all.find((x) => x !== t && !x.dataset.pinTile), orr = o && o.getBoundingClientRect();
-    const fill = t.querySelector('.fi-fill i, .fi-fill');
+    const fill = t.querySelector('.fi-fill i');
     return { amt: (t.querySelector('.fi-tamt') || {}).textContent, sub: (t.querySelector('.fi-tsub') || {}).textContent, name: (t.querySelector('.fi-tname') || {}).textContent.trim(),
       mark: !!t.querySelector('.fi-pinmark svg'), last: all.indexOf(t) >= all.length - 2, fill: fill ? parseFloat(fill.style.height) || 0 : -1,
       w: Math.round(r.width), h: Math.round(r.height), ow: orr ? Math.round(orr.width) : 0, oh: orr ? Math.round(orr.height) : 0 };
@@ -882,7 +889,7 @@ async function pinCheck(browser, base, scheme, size, extra, edges) {
   // Tap the card: Set money aside opens for that item.
   await tap('#page-finance [data-pin-tile="w1"]');
   await settle(pg, 250);
-  const pick = await pg.evaluate(() => { const s = document.querySelector('#sheet-fin [data-aside-form] select[name="item"]'); return s ? s.value : null; });
+  const pick = await pg.evaluate(() => { const s = document.querySelector('#sheet-fin [data-aside-form] select[name="wish"]'); return s ? s.value : null; });
   expect(where, pick === 'w1', 'tapping the pinned card should open Set money aside for that item (got ' + pick + ')');
   if (pick) {
     await pg.fill('#sheet-fin [data-aside-form] input[name="amount"]', '10');
@@ -901,9 +908,9 @@ async function pinCheck(browser, base, scheme, size, extra, edges) {
   await settle(pg, 150);
   await look(pg, where + ' (Wishlists)', size);
   await pg.screenshot({ path: path.join(OUT, scheme + (size.W > 1000 ? '-pc' : '') + '-finance-pin-button.png') });
-  await tap('#page-finance [data-pin="w1"]');
+  await tap('#page-finance [data-wish-pin="w1"]');
   await settle(pg, 500);
-  const off = await pg.evaluate(() => { const b = document.querySelector('#page-finance [data-pin="w1"]'); return { pressed: b && b.getAttribute('aria-pressed'), line: !!document.querySelector('#page-finance .fi-wish[data-wish="w1"] .fi-pinned') }; });
+  const off = await pg.evaluate(() => { const b = document.querySelector('#page-finance [data-wish-pin="w1"]'); return { pressed: b && b.getAttribute('aria-pressed'), line: !!document.querySelector('#page-finance .fi-wish[data-wish="w1"] .fi-pinned') }; });
   expect(where, off.pressed === 'false' && !off.line, 'tapping the pin should unpin it (got ' + JSON.stringify(off) + ')');
   await tap('.fi-tabs [data-fi-tab="spending"]');
   await settle(pg, 250);
@@ -912,7 +919,7 @@ async function pinCheck(browser, base, scheme, size, extra, edges) {
   expect(where, fin().pinned === false, 'unpinning should save pinned: false (got ' + JSON.stringify(fin().pinned) + ')');
   await tap('.fi-tabs [data-fi-tab="wishlists"]');
   await settle(pg, 250);
-  await tap('#page-finance [data-pin="w1"]');
+  await tap('#page-finance [data-wish-pin="w1"]');
   await settle(pg, 500);
   await tap('.fi-tabs [data-fi-tab="spending"]');
   await settle(pg, 250);
@@ -1856,7 +1863,7 @@ async function pickersShowArrows(page, where) {
 const MOCKUP = {
   'finance-spending': [['.fi-chart .fi-graph', 'the graph'], ['.fi-two', 'Total balance and Savings balance'], ['.fi-buckets', 'the buckets'], ['.fi-pie', '"Where your money went"'], ['[data-pin-tile]', 'the pinned wishlist card']],
   'finance-activity': [['text:Total balance', 'Total balance'], ['.fi-week', '"Spent the last 7 days"'], ['.fi-dayhead', 'a day heading'], ['.fi-row', 'a charge row'], ['[data-est]', 'the Estimate mark'], ['text:Store rules', 'Store rules']],
-  'finance-wishlists': [['.fi-wgrid', 'the wishlist items'], ['[data-aside-pick]', 'the round +'], ['[data-pin]', 'the pin button'], ['[data-show-bought]', 'Bought and archived']],
+  'finance-wishlists': [['.fi-wgrid', 'the wishlist items'], ['[data-aside-pick]', 'the round +'], ['[data-wish-pin]', 'the pin button'], ['[data-show-bought]', 'Bought and archived']],
   'finance-debt': [['text:Total owed', 'Total owed'], ['[data-add-debt]', 'the Add button'], ['.fi-debtcard', 'a debt card'], ['.fi-debtcard .fi-bar', 'the paid-off bar'], ['[data-owed-to-me]', '"Owed to you"'], ['[data-show-paid]', 'Paid off']],
   'finance-quick': [['[data-note-form]', 'the note box'], ['text:Planned', 'Planned']],
   'todo': [['.td-sub', 'the count line'], ['.td-list .card', 'a task card'], ['.td-fabs', 'the round +']],
@@ -2032,7 +2039,7 @@ async function wishParts(page, where) {
       const btns = Array.from(c.querySelectorAll('button')).map((b) => b.textContent.trim() || b.getAttribute('aria-label'));
       const pinWant = it.pinned ? 'Pinned to Spending' : 'Pin to Spending';
       if (btns.join('|') !== 'Bought it|' + pinWant) out.push(it.name + ': should keep only Bought it and the round pin button (got ' + btns.join(', ') + ')');
-      const pb = c.querySelector('[data-pin]');
+      const pb = c.querySelector('[data-wish-pin]');
       if (pb && pb.getAttribute('aria-pressed') !== String(!!it.pinned)) out.push(it.name + ': the pin button shows the wrong state');
       if (pb) { const r = pb.getBoundingClientRect(); if (r.width < 44 || r.height < 44 || Math.abs(r.width - r.height) > 1) out.push(it.name + ': the pin button should be round and at least 44px (got ' + Math.round(r.width) + 'x' + Math.round(r.height) + ')'); }
       if (!!c.querySelector('.fi-pinned') !== !!it.pinned) out.push(it.name + ': the "Pinned to Spending" line should show only when it\'s pinned');

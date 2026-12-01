@@ -431,7 +431,9 @@ body.dragging .td-fabs { visibility: hidden; }
 .pl-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 .pl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pl-titles { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.pl-dline { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; min-height: 20px; }
+/* When the date and Today don't fit on one line, Today drops under the date with room to spare (found Dec 1:
+   "Mon, Dec 28" and Today touched on the phone). */
+.pl-dline { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-height: 20px; }
 .pl-seg { display: flex; flex: none; background: var(--card); box-shadow: var(--shadow); border-radius: 24px; padding: 2px; }
 .pl-seg button { min-height: 44px; min-width: 56px; padding: 0 12px; border: 0; border-radius: 22px; background: transparent; color: var(--ink); font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; }
 .pl-seg button[aria-pressed="true"] { background: var(--on); color: var(--on-ink); font-weight: 600; }
@@ -824,10 +826,11 @@ body.dragging .td-fabs { visibility: hidden; }
 .fi-move b { color: var(--ink); font-weight: 600; }
 .fi-wish .fi-btns { margin-top: 4px; align-items: center; }
 /* The round pin beside Bought it (his pick A, Nov 27): filled when the item is pinned to Spending. */
-.fi-pin { width: 44px; height: 44px; flex: none; border: 0; border-radius: 22px; background: var(--chip); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
-.fi-pin.on { background: var(--on); color: var(--on-ink); }
-.fi-pin.on svg { fill: currentColor; }
+.fi-pinbtn { width: 44px; height: 44px; flex: none; border: 0; border-radius: 22px; background: var(--chip); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
+.fi-pinbtn.on { background: var(--on); color: var(--on-ink); }
+.fi-pinbtn.on svg { fill: currentColor; }
 .fi-pinned { margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--deep); }
+.fi-grid.fi-pins { padding-top: 32px; }
 .fi-pinmark { display: inline-flex; vertical-align: -1px; color: var(--wants); }
 .fi-wgrid + .fi-last { margin-top: 14px; }
 /* The round + floats bottom right like TO-DO's, held at the bottom of the screen while the page scrolls. It keeps its
@@ -922,6 +925,14 @@ body.dragging .td-fabs { visibility: hidden; }
   .fi-ticon { width: 50px; height: 50px; top: -22px; }
   .fi-tname { font-size: 17px; line-height: 22px; color: #c7c7cc; }
   .fi-tsub { font-size: 15px; line-height: 20px; }
+  .fi-grid.fi-pins { padding-top: 36px; }
+  /* While anything is pinned the buckets get a little shorter, and 3 or more pins sit three across,
+     so Spending still fits on one screen. */
+  .fi-buckets.pinned .fi-grid { row-gap: 30px; }
+  .fi-buckets.pinned .fi-grid.fi-pins { padding-top: 30px; }
+  .fi-buckets.pinned .fi-tile { min-height: 100px; padding: 30px 14px 12px; }
+  .fi-buckets.pinned .fi-ticon { width: 44px; height: 44px; top: -18px; }
+  .fi-grid.fi-pins.many { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* The robot's keep and undo tags (his pick, Nov 25): on the thing the robot changed, until he keeps it,
