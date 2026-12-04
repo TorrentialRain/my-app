@@ -496,6 +496,32 @@ function finRules() {
   const bw = Money.wishlists(FIN, boughtM).open.find((i) => i.id === 'w1');
   expect(F, bw && !bw.pinCard, 'a charge marked as the pinned item should take its card off Spending');
   expect(F, !Money.wishlists(unpinned, MONTHS).open.find((i) => i.id === 'w1').pinCard, 'an unpinned item should have no card on Spending');
+  // Move free Needs money to Wants for one paycheck (his ask, Dec 4: "Just this paycheck"). All of it goes to Wants,
+  // none to Future spoils; it counts only for the paycheck it was made in; Undo switches it off without deleting it.
+  {
+    const B0 = Money.work(FIN, MONTHS, null, new Date(NOW)).budget;
+    expect(F, B0 && B0.needsFree > 1, 'Needs should have free money to move in the sample (got ' + (B0 && B0.needsFree) + ')');
+    if (B0 && B0.needsFree > 1) {
+      const amt = Math.round(B0.needsFree / 2 * 100) / 100;
+      const mv = { id: 'cm1', at: at(0), type: 'moveBucket', move: { id: 'mv1', from: 'needs', to: 'wants', amount: amt, paycheck: B0.P.start, at: at(0) } };
+      const moved = FinSave.apply('fin', FIN, [mv]);
+      expect(F, FinSave.size(FinSave.apply('fin', moved, [mv])) === FinSave.size(moved), 'the same move saved twice changed the file');
+      const B1 = Money.work(moved, MONTHS, null, new Date(NOW)).budget;
+      const of = (B, k) => B.tiles.find((t) => t.key === k).of;
+      expect(F, Math.abs(of(B1, 'needs') - (of(B0, 'needs') - amt)) < 0.011, 'a move should take its amount off Needs (got ' + of(B1, 'needs') + ')');
+      expect(F, Math.abs(of(B1, 'wants') - (of(B0, 'wants') + amt)) < 0.011, 'a move should add its whole amount to Wants (got ' + of(B1, 'wants') + ')');
+      expect(F, Math.abs(of(B1, 'spoils') - of(B0, 'spoils')) < 0.011, 'a move to Wants should not change Future spoils');
+      expect(F, B1.moves.length === 1 && Math.abs(B1.needsFree - (B0.needsFree - amt)) < 0.011, 'after a move, Needs should have that much less free to move');
+      const sum = B1.tiles.filter((t) => t.key !== 'debt').reduce((a, t) => a + Math.max(0, t.left), 0) + B1.alsoHeld - B1.missing;
+      expect(F, sum <= B1.balance + 0.02, 'after a move the buckets add up to more than the accounts');
+      const old = JSON.parse(JSON.stringify(moved)); old.moves.items[0].paycheck = '2000-01-01';
+      expect(F, !Money.work(old, MONTHS, null, new Date(NOW)).budget.moved, 'a move from another paycheck should not count this paycheck');
+      const undone = FinSave.apply('fin', moved, [{ id: 'cm2', at: at(0), type: 'undoMove', moveId: 'mv1' }]);
+      expect(F, undone.moves.items.length === 1 && undone.moves.items[0].undone, 'undoing a move should switch it off, not delete it');
+      expect(F, FinSave.size(undone) >= FinSave.size(moved), 'undoing a move made the money file smaller');
+      expect(F, Math.abs(of(Money.work(undone, MONTHS, null, new Date(NOW)).budget, 'wants') - of(B0, 'wants')) < 0.011, 'an undone move should put Wants back');
+    }
+  }
 }
 
 async function saveRules() {
@@ -2075,6 +2101,16 @@ async function phoneFinance(page, scheme, size) {
   await settle(page, 200);
   await look(page, F + ' bucket breakdown', size);
   await page.screenshot({ path: path.join(OUT, scheme + '-finance-needs-open.png') });
+  // Needs has a Move to Wants button; it opens a sheet with the free amount filled in (closed without saving).
+  expect(F, await page.locator('[data-move-open]').isVisible(), 'Needs should have a "Move to Wants" button');
+  await page.tap('[data-move-open]');
+  await settle(page, 250);
+  const mvSheet = await page.evaluate(() => ({ title: (document.querySelector('#fin-sheet-title') || {}).textContent || '', amt: ((document.querySelector('#sheet-fin input[name="amount"]') || {}).value) || '', hint: ((document.querySelector('#sheet-fin .hint') || {}).textContent) || '' }));
+  expect(F, mvSheet.title === 'Move to Wants' && /^\d+\.\d\d$/.test(mvSheet.amt) && /Just this paycheck/.test(mvSheet.hint), 'Move to Wants should open with the free amount filled in and say it\'s just this paycheck (got ' + JSON.stringify(mvSheet) + ')');
+  await lookSheet(page, F + ' move to wants', size, '#sheet-fin');
+  await page.screenshot({ path: path.join(OUT, scheme + '-finance-move-to-wants.png') });
+  await page.tap('#sheet-fin [data-close]');
+  await settle(page, 200);
   // Total debt opens "Who you owe", with a button to the Debt page.
   await page.tap('[data-tile="debt"]');
   await settle(page, 250);

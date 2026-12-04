@@ -264,9 +264,15 @@
     const ex50 = ex.filter((x) => x.bucket === '50').reduce((s, x) => s + +x.amount, 0);
     const ex30 = ex.filter((x) => x.bucket !== '50' && x.bucket !== '20').reduce((s, x) => s + +x.amount, 0);
 
+    // Moves from Needs to Wants for this paycheck only (his ask, Dec 4: "move unreserved needs money to wants",
+    // "Just this paycheck"). The whole amount goes to Wants to spend, none of it to Future spoils. A move counts only
+    // for the paycheck it was made in, so the next paycheck is back to normal by itself. Undo marks it undone.
+    const moves = ((fin && fin.moves && fin.moves.items) || []).filter((x) => x && !x.undone && x.paycheck === P.start && x.from === 'needs' && x.to === 'wants' && +x.amount > 0)
+      .map((x) => ({ id: x.id, amount: r2(+x.amount), at: x.at || '' }));
+    const moved = r2(moves.reduce((s, x) => s + x.amount, 0));
     const n50 = C * 0.5, w30 = C * 0.3, s20 = C * 0.2;
-    const base50 = n50 - R.gas - subsRes - ex50;
-    const rest30 = Math.max(0, w30 - ex30), disc = rest30 / 2, spoilsAdd = rest30 / 2;
+    const base50 = n50 - R.gas - subsRes - ex50 - moved;
+    const rest30 = Math.max(0, w30 - ex30), disc = rest30 / 2 + moved, spoilsAdd = rest30 / 2;
 
     const inPeriod = tx.filter((t) => t.d >= P.start && t.d <= P.end && t.id !== P.checkTxId);
     const sp = { '50': 0, gas: 0, subs: 0, medical: 0, '30': 0, spoils: 0, debt: 0 }, sx = {};
@@ -291,6 +297,8 @@
     const medOf = r2(medIn);
     const medLeft = medOf - sp.medical;
     const left50 = base50 - sp['50'] - over50 - Math.max(0, -medLeft);
+    // What Needs still has free to move: its own money left, before it covers any other bucket.
+    const needsFree = r2(Math.max(0, left50));
     const hold = { needs: left50, gas: R.gas - sp.gas, subs: subsRes - sp.subs, medical: Math.max(0, medLeft), wants: disc - sp['30'] - over30, spoils: spoilsAdd - sp.spoils };
     const cov = { spoils: 0, needs: 0, wants: 0, medical: 0 };
     let short = 0;
@@ -362,17 +370,17 @@
     ];
     // What each tile's money went to, for its Breakdown.
     const breakdown = {
-      needs: { set: [['Half of the paycheck', n50], ['Gas', -R.gas], ['Subscriptions', -subsRes]].concat(ex50 ? [['Quick-Budget', -ex50]] : []), spent: parts['50'], covered: cov.needs },
+      needs: { set: [['Half of the paycheck', n50], ['Gas', -R.gas], ['Subscriptions', -subsRes]].concat(ex50 ? [['Quick-Budget', -ex50]] : []).concat(moved ? [['Moved to Wants, this paycheck only', -moved]] : []), spent: parts['50'], covered: cov.needs },
       gas: { set: [['Each paycheck', R.gas]], spent: parts.gas },
       subs: { set: subsParts.filter((x) => x.amount).map((x) => [x.name, x.amount]), spent: parts.subs },
       medical: { set: medOf ? [['Medical money this paycheck', medOf]] : [], spent: parts.medical, note: medLeft < 0 ? 'Past the medical money, ' + money(-medLeft) + ' came out of Needs.' : '' },
-      wants: { set: [['30% of the paycheck', w30]].concat(ex30 ? [['Quick-Budget', -ex30]] : []).concat([['Half goes to Future spoils', -spoilsAdd]]), spent: parts['30'], covered: cov.wants },
+      wants: { set: [['30% of the paycheck', w30]].concat(ex30 ? [['Quick-Budget', -ex30]] : []).concat([['Half goes to Future spoils', -spoilsAdd]]).concat(moved ? [['Moved from Needs, this paycheck only', moved]] : []), spent: parts['30'], covered: cov.wants },
       spoils: { set: [['Half of Wants', spoilsAdd]], spent: parts.spoils, covered: cov.spoils },
       invest: { set: [['20% of the paycheck', s20]].concat(movedIn ? [['Moved into savings', -movedIn]] : []).concat(spentPast ? [['Spending no other bucket covered', -spentPast]] : []),
         note: investCapped ? 'Only ' + money(Math.max(0, cashLeft)) + ' is left in the bank after the other buckets' + (takenOut ? ', not counting money taken out of savings' : '') + ', so that\'s all that shows here.' : 'Ready to move to savings. Each move into savings comes off here.' },
     };
     return { P, C, tiles, breakdown, hold, cov, subsParts, subsRes, medOf, ex: exLeft, excLeft, wishHeld, alsoHeld, balance, toInvest, movedIn, takenOut, cashLeft, investPlan,
-      shortBy, notCovered, missing, uncovered: r2(Math.max(0, uncovered)) };
+      shortBy, notCovered, missing, uncovered: r2(Math.max(0, uncovered)), moves, moved, needsFree };
   }
 
   // ---------- Where the money went (the pie) ----------

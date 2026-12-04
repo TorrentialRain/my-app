@@ -759,6 +759,8 @@ body.dragging .td-fabs { visibility: hidden; }
 .fi-fold { color: var(--ink); width: 100%; justify-content: space-between; }
 .fi-more { align-self: center; padding: 0 16px; border-radius: 22px; background: var(--card); box-shadow: var(--shadow); }
 .fi-break[aria-expanded="true"] svg, .fi-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
+.fi-moveb { flex: none; min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: var(--card); box-shadow: var(--shadow); color: var(--deep); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; align-self: flex-start; }
+.fi-moves li { border-bottom: 0; padding: 0; }
 .fi-list { list-style: none; margin: 0; padding: 0; }
 .fi-list li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 0.5px solid var(--line); font-size: 15px; line-height: 20px; }
 .fi-list li > span:first-of-type { flex: 1; min-width: 0; overflow-wrap: break-word; }

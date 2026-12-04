@@ -382,7 +382,22 @@
     const covered = bd.covered > 0.005 ? '<li><span>Covered from other buckets</span><span>' + M.money(bd.covered) + '</span></li>' : '';
     const note = bd.note ? '<p class="fi-note">' + esc(bd.note) + '</p>' : '';
     const has = set || spent || covered || note;
-    return '<div class="fi-info"><p class="fi-infohead">' + esc(head) + '</p>' + (has ? '<button type="button" class="fi-break" data-break aria-expanded="' + openBreak + '">Breakdown ' + ic(ICON.chev, 18) + '</button>' + (openBreak ? '<ul class="fi-list">' + set + spent + covered + '</ul>' + note : '') : '') + '</div>';
+    return '<div class="fi-info"><p class="fi-infohead">' + esc(head) + '</p>' + (has ? '<button type="button" class="fi-break" data-break aria-expanded="' + openBreak + '">Breakdown ' + ic(ICON.chev, 18) + '</button>' + (openBreak ? '<ul class="fi-list">' + set + spent + covered + '</ul>' + note : '') : '') + (t.key === 'needs' ? moveRow() : '') + '</div>';
+  }
+  // Needs only: move free Needs money to Wants for this paycheck (his ask, Dec 4), and undo a move made this paycheck.
+  function moveRow() {
+    const Bd = W.budget || {};
+    const made = (Bd.moves || []).map((x) => '<li><span>Moved ' + M.money(x.amount) + ' to Wants, this paycheck only</span><button type="button" class="fi-moveb" data-undo-move="' + esc(x.id) + '">Undo</button></li>').join('');
+    const can = Bd.needsFree > 0.005;
+    return (made ? '<ul class="fi-list fi-moves">' + made + '</ul>' : '') + (can ? '<button type="button" class="fi-moveb" data-move-open>Move to Wants</button>' : '');
+  }
+  function moveSheet() {
+    const Bd = W.budget;
+    if (!Bd || !(Bd.needsFree > 0.005)) return;
+    openSheet('Move to Wants', '<form class="fi-form" data-move-form autocomplete="off">' +
+      '<label class="fld"><span>Amount</span><input name="amount" required inputmode="decimal" value="' + Bd.needsFree.toFixed(2) + '"></label>' +
+      '<p class="hint">Just this paycheck (' + M.monthDay(Bd.P.start) + ' to ' + M.monthDay(Bd.P.end) + '). Needs has ' + M.money(Bd.needsFree) + ' free. All of it goes to Wants to spend. The next paycheck is back to normal on its own.</p>' +
+      '<button type="submit" class="wide">Move</button></form>');
   }
   function pie() {
     const periods = W.periods;
@@ -629,6 +644,8 @@
     if (b.dataset.range != null) { range = +b.dataset.range; render(); return; }
     if (b.dataset.tile) { if (b.dataset.tile === 'debt') { whoSheet(); return; } openTile = openTile === b.dataset.tile ? null : b.dataset.tile; openBreak = false; render(); return; }
     if (b.hasAttribute('data-break')) { openBreak = !openBreak; render(); return; }
+    if (b.hasAttribute('data-move-open')) { moveSheet(); return; }
+    if (b.dataset.undoMove) { add({ type: 'undoMove', moveId: b.dataset.undoMove }); toast('Move undone.'); return; }
     if (b.dataset.tx) { fixSheet(b.dataset.tx); return; }
     if (b.hasAttribute('data-more')) { actDays += 10; render(); return; }
     if (b.dataset.undoRule) { add({ type: 'undoRule', ruleId: b.dataset.undoRule }); return; }
@@ -683,6 +700,13 @@
       const price = amt(v('amount'));
       if (!v('name') || !price) { f.reportValidity(); return; }
       add({ type: 'addWish', listId: v('list'), item: { id: S.newId('w'), name: v('name'), amount: price, saved: 0, added: at } });
+    } else if (f.hasAttribute('data-move-form')) {
+      const a = amt(v('amount')), free = W.budget ? W.budget.needsFree : 0;
+      const box = f.elements.amount;
+      box.setCustomValidity(a && a > free + 0.005 ? 'Needs only has ' + M.money(free) + ' free' : '');
+      if (!a || a > free + 0.005) { box.reportValidity(); box.addEventListener('input', () => box.setCustomValidity(''), { once: true }); return; }
+      add({ type: 'moveBucket', move: { id: S.newId('mv'), from: 'needs', to: 'wants', amount: a, paycheck: W.budget.P.start, at } });
+      toast('Moved ' + M.money(a) + ' to Wants for this paycheck.');
     } else if (f.hasAttribute('data-aside-form')) {
       const a = amt(v('amount'));
       if (!a || !v('wish')) { f.reportValidity(); return; }

@@ -92,6 +92,21 @@
         f.wishlists.updatedAt = c.at;
       }
     } },
+    // Move money from Needs to Wants for one paycheck (his ask, Dec 4). Kept in moves.items with the paycheck it's
+    // for; money.js counts it only for that paycheck. Undo sets undone, so the file never shrinks.
+    moveBucket: { file: 'fin', put(f, c) {
+      f.moves = f.moves || { items: [] };
+      f.moves.items = f.moves.items || [];
+      if (f.moves.items.some((x) => x.id === c.move.id)) return;
+      f.moves.items.push(Object.assign({}, c.move, { changeIds: [c.id] }));
+      f.moves.updatedAt = c.at;
+    } },
+    undoMove: { file: 'fin', put(f, c) {
+      const x = ((f.moves || {}).items || []).find((m) => m.id === c.moveId);
+      if (!x || has(x, c.id)) return;
+      x.undone = c.at; stamp(x, c.id);
+      f.moves.updatedAt = c.at;
+    } },
     // A store rule from his own answer. Undo switches it off (it stays in the list, so nothing shrinks).
     addRule: { file: 'fin', put(f, c) {
       f.storeRules = f.storeRules || { items: [] };
@@ -143,6 +158,8 @@
       bought: 'Mark a wishlist item bought',
       pin: 'Pin a wishlist item to Spending',
       unpin: 'Take a wishlist item\'s pin off Spending',
+      moveBucket: 'Move ' + (c.move && c.move.amount ? '$' + (+c.move.amount).toFixed(2) + ' ' : '') + 'from Needs to Wants, this paycheck only',
+      undoMove: 'Undo a move from Needs to Wants',
       addRule: 'Make a store rule for ' + ((c.rule || {}).store || 'a store'),
       undoRule: 'Undo a store rule',
       addNote: (c.note || {}).edit ? 'Change "' + ((c.note.edit.to || {}).name || 'an event') + '" on your calendar' : 'Send the note "' + ((c.note || {}).text || '').slice(0, 40) + '"',
