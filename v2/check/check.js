@@ -325,8 +325,10 @@ function finRules() {
     expect(F, B.toInvest <= B.C * 0.2 + 0.005, 'To invest shows more than the paycheck\'s 20% (' + B.toInvest + ')');
     expect(F, B.tiles.some((t) => t.key === 'debt' && t.name === 'Total debt'), 'there is no Total debt bucket');
   }
-  // Money taken out of savings is debt owed to Savings; putting money back pays it down, never below zero;
-  // wishlist money kept in a savings pot is left out both ways (Josh, Nov 26).
+  // Money taken out of savings is debt owed to Savings; putting money back pays it down, never below zero.
+  // Wishlist money is left out only by the mark on its own move: wish = spent on its item (Nov 26), forWish = moved
+  // in for the item. A move out of a wishlist pot with neither mark is owed to Savings like any other (his pick,
+  // Dec 4: "works like other owed to savings"; found Dec 5, when the pot's name alone hid $6.31 taken out).
   {
     const sv = (id, d, a, n, extra) => Object.assign({ id, d, a, n, s: n, u: 'savings', k: 'Sample Bank' }, extra || {});
     const sf = { savings: { other: [{ name: 'Sample Pot', amount: 30, goal: 'Sample Item' }] },
@@ -334,14 +336,30 @@ function finRules() {
       debts: { items: [{ id: 'dh', name: 'Took money from savings', owedTo: 'Savings', owed: 40, total: 40 }] } };
     const sm = { '2026-01': { txns: [sv('s1', '2026-01-02', 100, 'From savings'), sv('s2', '2026-01-03', -150, 'To savings'),
       sv('s3', '2026-01-04', 40, 'From savings'), sv('s4', '2026-01-05', -10, 'To savings'),
-      sv('s5', '2026-01-06', -30, 'Moved to Sample Pot'), sv('s6', '2026-01-07', 30, 'From Sample Pot'), sv('s7', '2026-01-08', 25, 'Spent on its item', { wish: 'w1' })] } };
+      sv('s5', '2026-01-06', -30, 'Moved to Sample Pot', { forWish: 'w1' }), sv('s6', '2026-01-07', 30, 'From Sample Pot'), sv('s7', '2026-01-08', 25, 'From Sample Pot, spent on its item', { wish: 'w1' })] } };
     const o = Money.owedToSavings(sf, sm);
-    expect(F, o && o.owed === 30 && o.total === 40 && o.owedTo === 'Savings', 'money out of savings did not show as owed to Savings (' + JSON.stringify(o && [o.owed, o.total]) + ')');
+    expect(F, o && o.owed === 60 && o.total === 70 && o.owedTo === 'Savings', 'money out of savings did not show as owed to Savings, or a move out of a wishlist pot not spent on its item was left out (' + JSON.stringify(o && [o.owed, o.total]) + ')');
     const SD = Money.debts(sf, '2026-01-09', sm);
-    expect(F, SD.totalOwed === 30 && SD.open.length === 1, 'a hand-made debt to savings was counted on top of the worked-out one');
-    const back = JSON.parse(JSON.stringify(sm)); back['2026-01'].txns.push(sv('s8', '2026-01-09', -50, 'To savings'));
+    expect(F, SD.totalOwed === 60 && SD.open.length === 1, 'a hand-made debt to savings was counted on top of the worked-out one');
+    const back = JSON.parse(JSON.stringify(sm)); back['2026-01'].txns.push(sv('s8', '2026-01-09', -60, 'To savings'));
     const ob = Money.owedToSavings(sf, back);
     expect(F, ob && ob.owed === 0 && ob.paidOff === '2026-01-09', 'putting money back into savings did not pay off what was owed');
+  }
+  // A savings pot with movesOn is worked out from its last reading plus the moves since (found Dec 5: Cash App
+  // Savings stayed at a typed-in $26.31 after it was emptied on Dec 1).
+  {
+    const pf = JSON.parse(JSON.stringify(FIN));
+    pf.savings.other = [{ name: 'Cash App Savings', amount: 30, asOf: dayN(-3), movesOn: 'Cash App' }];
+    const mv = (id, n, a) => ({ id, d: dayN(n), a, k: 'Cash App', s: a > 0 ? 'Cash balance · from Savings' : 'Savings · Cash balance', c: 'savings', cat: 'savings', u: 'savings', m: 0, p: 0 });
+    const pm = JSON.parse(JSON.stringify(MONTHS)), add = (t) => (pm[t.d.slice(0, 7)] = pm[t.d.slice(0, 7)] || { txns: [] }).txns.push(t);
+    add(mv('pt1', -4, -99)); add(mv('pt2', -2, 20)); add(mv('pt3', -1, 6));
+    const pot = Money.potAmount(pf.savings.other[0], pm, []);
+    expect(F, pot === 4, 'a savings pot should be its reading ($30) minus the $26 moved out after it, and ignore the move before the reading (got ' + pot + ')');
+    const w0 = Money.work(pf, MONTHS, null, new Date(NOW)), wm = Money.work(pf, pm, null, new Date(NOW));
+    expect(F, Math.abs((w0.savings.total - wm.savings.total) - 26) < 0.01, 'the Savings balance did not go down by the $26 moved out of the pot (' + w0.savings.total + ' vs ' + wm.savings.total + ')');
+    add(mv('pt4', 0, 4));
+    const we = Money.work(pf, pm, null, new Date(NOW));
+    expect(F, !we.savings.rows.some((r) => r.name === 'Cash App Savings'), 'an emptied savings pot still shows on the Savings card');
   }
   // Money lent out (toJosh) is owed TO him: its own list, never in Total owed, the next payment or the Total debt bucket (Nov 28).
   {

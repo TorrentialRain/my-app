@@ -510,18 +510,13 @@
   // ---------- Debt ----------
   // Money taken out of savings is debt owed to Savings (Josh, Nov 26), worked out from the records every time,
   // so nothing has to remember to add it: a move out adds to it, a move back in pays it down (never below zero).
-  // Wishlist money kept in a savings pot (like the GPU money in Cash App Savings) is left out both ways:
-  // spending it on its item isn't debt (his pick, Nov 26: "No to wishlist").
-  function wishPots(fin) {
-    const names = new Set();
-    for (const i of wishItems(fin)) for (const s of (i.setAside || [])) if (s.in) names.add(String(s.in).toLowerCase());
-    const other = ((fin && fin.savings) || {}).other;
-    for (const o of (Array.isArray(other) ? other : [])) if (o && o.goal && o.name) names.add(String(o.name).toLowerCase());
-    return [...names];
-  }
-  function wishTest(fin) {
-    const pots = wishPots(fin);
-    return (t) => !!t.wish || pots.some((p) => ((t.n || '') + ' ' + (t.s || '')).toLowerCase().includes(p));
+  // Wishlist money is left out only by the mark on the move itself (found Dec 5: matching a pot's name hid the
+  // $6.31 taken out of Cash App Savings on Dec 1). wish (the item's id) = money spent on its item, so not debt
+  // ("No to wishlist", Nov 26); forWish (the item's id) = money moved into savings for that item, which isn't a
+  // move into savings for To invest (Nov 26, the Nov 19 GPU move only). Any other move out of a savings pot,
+  // wishlist pots included, is owed to Savings (his pick, Dec 4: "works like other owed to savings").
+  function wishTest() {
+    return (t) => !!t.wish || !!t.forWish;
   }
   function owedToSavings(fin, months) {
     const rules = storeRules(fin);
@@ -620,7 +615,7 @@
     const D = debts(fin, today, months);
     if (B) B.tiles.push({ key: 'debt', name: 'Total debt', group: 'debt', left: D.totalOwed, of: D.totalOwed, paidShare: D.paidShare });
     const periods = payPeriods(fin, months, today);
-    const savings = savingsTotal(fin);
+    const savings = savingsTotal(fin, months);
     return {
       today, bal, budget: B, debts: D, wish: wishlists(fin, months), periods,
       savingsLine: bal ? savingsLine(fin, months, bal, savings.total) : null,
@@ -652,16 +647,31 @@
     }
     return out;
   }
-  function savingsTotal(fin) {
+  // A savings pot with movesOn (the account its moves are written on, like "Cash App" for Cash App Savings) is
+  // worked out from its last reading plus the savings moves on that account after the reading's day, so a move
+  // out lowers it by itself (found Dec 5: Cash App Savings stayed at a typed-in $26.31 after it was emptied).
+  // The save check fails when a new reading doesn't land on the old one plus the moves between them.
+  function potAmount(o, months, rules) {
+    let v = +o.amount || 0;
+    if (!o.movesOn || !months) return r2(v);
+    for (const t of allTx(months)) if (t.k === o.movesOn && t.d > (o.asOf || '') && bucketOf(t, rules) === 'savings') v -= +t.a || 0;
+    return r2(v);
+  }
+  function savingsTotal(fin, months) {
     const s = (fin && fin.savings) || {};
+    const rules = storeRules(fin);
     const rows = Object.keys(s).filter((k) => s[k] && typeof s[k] === 'object' && s[k].saved != null).map((k) => ({ id: k, name: /x6510|fnb|first national/i.test(s[k].account || '') ? 'Bank savings' : (s[k].account || k), amount: +s[k].saved, asOf: s[k].asOf || '' }));
     // Other savings he has (like Cash App Savings), each with the day it was read.
-    for (const o of (Array.isArray(s.other) ? s.other : [])) if (o && +o.amount > 0) rows.push({ id: o.name, name: o.name, amount: +o.amount, asOf: o.asOf || '', goal: o.goal || '' });
+    for (const o of (Array.isArray(s.other) ? s.other : [])) {
+      if (!o) continue;
+      const amount = potAmount(o, months, rules);
+      if (amount > 0) rows.push({ id: o.name, name: o.name, amount, asOf: o.asOf || '', goal: o.goal || '' });
+    }
     return { total: r2(rows.reduce((a, r) => a + r.amount, 0)), rows };
   }
 
   const Money = { TZ, CATS, BUCKETS, PICK_CATS, PICK_BUCKETS, GROUPS, r2, todayISO, addDays, longDay, dayName, monthDay, money, money0, signed,
-    allTx, catOf, bucketOf, bucketName, nameOf, cleanName, storeKey, balances, period, nextPayday, budget, pieFor, payPeriods, activity, doublePairs, lastWeek, debts, owedToSavings, wishlists, needsLabel, missed, work, savingsLine, paychecks };
+    allTx, catOf, bucketOf, bucketName, nameOf, cleanName, storeKey, balances, period, nextPayday, budget, pieFor, payPeriods, activity, doublePairs, lastWeek, debts, owedToSavings, potAmount, wishlists, needsLabel, missed, work, savingsLine, paychecks };
   if (typeof window !== 'undefined') window.Money = Money;
   if (typeof module !== 'undefined') module.exports = Money;
 })();
