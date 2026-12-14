@@ -518,10 +518,13 @@
   function wishTest() {
     return (t) => !!t.wish || !!t.forWish;
   }
+  // Josh can clear it ("clear all savings debt", Dec 13): debts.savingsClearedOn (YYYY-MM-DD) wipes every move on or
+  // before that day, so only later moves out of savings count again.
   function owedToSavings(fin, months) {
     const rules = storeRules(fin);
     const isWish = wishTest(fin);
-    const moves = allTx(months).filter((t) => bucketOf(t, rules) === 'savings' && !isWish(t)).sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+    const cleared = (fin && fin.debts && /^\d{4}-\d{2}-\d{2}$/.test(fin.debts.savingsClearedOn || '')) ? fin.debts.savingsClearedOn : '';
+    const moves = allTx(months).filter((t) => bucketOf(t, rules) === 'savings' && !isWish(t) && !(cleared && t.d <= cleared)).sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
     let owed = 0, total = 0, since = null, paidOff = null;
     for (const t of moves) {
       if (t.a > 0) { if (owed <= 0.005) { total = 0; since = t.d; } owed += t.a; total += t.a; }
@@ -533,14 +536,14 @@
       next: null, fromEmail: false, auto: true, since, paidOff: owed > 0.005 ? null : paidOff,
       note: 'Worked out from money moved out of savings since ' + (since ? monthDay(since) : 'the start') + '. Moving money back into savings pays it down.' };
   }
-  // A hand-made debt to savings is covered by the worked-out one above, so it isn't counted twice.
+  // A hand-made debt to savings is covered by the worked-out one above, so it isn't counted twice (and is cleared with it).
   const isSavingsDebt = (d) => /^savings$/i.test((d.owedTo || '').trim()) || /from savings/i.test(d.name || '');
   function debts(fin, today, months) {
     const D = (fin && fin.debts) || {};
     const pays = (D.payments || []).filter((p) => !p.undone);
     const auto = months ? owedToSavings(fin, months) : null;
     // Money lent out (toJosh) is owed TO Josh: it gets its own list and never counts in what he owes (Nov 28).
-    const all = (D.items || []).filter((d) => !d.undone && !(auto && isSavingsDebt(d) && +d.owed > 0.005)).map((d) => {
+    const all = (D.items || []).filter((d) => !d.undone && !((auto || D.savingsClearedOn) && isSavingsDebt(d) && +d.owed > 0.005)).map((d) => {
       const mine = pays.filter((p) => p.debtId === d.id);
       const next = mine.filter((p) => !p.paid).sort((a, b) => (a.due < b.due ? -1 : 1))[0] || null;
       const paidSum = mine.filter((p) => p.paid).reduce((s, p) => s + +p.amount, 0);

@@ -344,6 +344,13 @@ function finRules() {
     const back = JSON.parse(JSON.stringify(sm)); back['2026-01'].txns.push(sv('s8', '2026-01-09', -60, 'To savings'));
     const ob = Money.owedToSavings(sf, back);
     expect(F, ob && ob.owed === 0 && ob.paidOff === '2026-01-09', 'putting money back into savings did not pay off what was owed');
+    // Cleared by Josh ("clear all savings debt", Dec 13): moves on or before savingsClearedOn don't count; later ones do.
+    const cf = JSON.parse(JSON.stringify(sf)); cf.debts.savingsClearedOn = '2026-01-08';
+    expect(F, Money.owedToSavings(cf, sm) === null, 'clearing savings debt left some owed to Savings');
+    expect(F, Money.debts(cf, '2026-01-09', sm).totalOwed === 0, 'clearing savings debt left a hand-made debt to savings on Debt');
+    const later = JSON.parse(JSON.stringify(sm)); later['2026-01'].txns.push(sv('s9', '2026-01-10', 20, 'From savings'));
+    const oc = Money.owedToSavings(cf, later);
+    expect(F, oc && oc.owed === 20 && oc.total === 20, 'a move out of savings after clearing it was not counted (' + JSON.stringify(oc && [oc.owed, oc.total]) + ')');
   }
   // A savings pot with movesOn is worked out from its last reading plus the moves since (found Dec 5: Cash App
   // Savings stayed at a typed-in $26.31 after it was emptied on Dec 1).
