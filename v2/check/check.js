@@ -348,6 +348,8 @@ function finRules() {
     const cf = JSON.parse(JSON.stringify(sf)); cf.debts.savingsClearedOn = '2026-01-08';
     expect(F, Money.owedToSavings(cf, sm) === null, 'clearing savings debt left some owed to Savings');
     expect(F, Money.debts(cf, '2026-01-09', sm).totalOwed === 0, 'clearing savings debt left a hand-made debt to savings on Debt');
+    const cf2 = JSON.parse(JSON.stringify(cf)); cf2.debts.items = (cf2.debts.items || []).concat({ id: 'dnew', name: 'Took $30 from savings', owedTo: 'Savings', owed: 30, total: 30, added: '2026-01-12T20:00:00Z' });
+    expect(F, Money.debts(cf2, '2026-01-13', sm).totalOwed === 30, 'a hand-made debt to savings added after clearing was hidden');
     const later = JSON.parse(JSON.stringify(sm)); later['2026-01'].txns.push(sv('s9', '2026-01-10', 20, 'From savings'));
     const oc = Money.owedToSavings(cf, later);
     expect(F, oc && oc.owed === 20 && oc.total === 20, 'a move out of savings after clearing it was not counted (' + JSON.stringify(oc && [oc.owed, oc.total]) + ')');
@@ -1953,7 +1955,7 @@ async function pcPlan(pp, scheme, size) {
   await opensNearNow(pp, P + ' week', 'week');
   await hourWords(pp, P, 'week');
   // On a PC a week block moves the day beside it to that event. It picks a block on another day than today: week blocks
-  // never sit inside today's column, so this check failed whenever the first block was today's (found Dec 14, a Sunday).
+  // never sit inside today's column, so this check failed whenever the first block was today's (found Dec 14 UTC, when it was still Sunday Dec 13 in Alaska).
   const pk = await pp.evaluate(() => { const t = (document.querySelector('.pl-wday.today') || {}).dataset; const b = Array.from(document.querySelectorAll('.pl-wev')).find((x) => x.offsetHeight > 20 && (!t || x.dataset.day !== t.day)); if (!b) return null; b.setAttribute('data-test-pick', '1'); return b.dataset.k; });
   if (pk) {
     await pp.locator('[data-test-pick]').scrollIntoViewIfNeeded();

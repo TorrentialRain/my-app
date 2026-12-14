@@ -543,7 +543,10 @@
     const pays = (D.payments || []).filter((p) => !p.undone);
     const auto = months ? owedToSavings(fin, months) : null;
     // Money lent out (toJosh) is owed TO Josh: it gets its own list and never counts in what he owes (Nov 28).
-    const all = (D.items || []).filter((d) => !d.undone && !((auto || D.savingsClearedOn) && isSavingsDebt(d) && +d.owed > 0.005)).map((d) => {
+    // Cleared ones go too, but only those added on or before the cleared day (one with no date counts as before it).
+    const cleared = /^\d{4}-\d{2}-\d{2}$/.test(D.savingsClearedOn || '') ? D.savingsClearedOn : '';
+    const clearedAway = (d) => !!cleared && (localDay(d.added || d.at || '') || '0000-00-00') <= cleared;
+    const all = (D.items || []).filter((d) => !d.undone && !((auto || clearedAway(d)) && isSavingsDebt(d) && +d.owed > 0.005)).map((d) => {
       const mine = pays.filter((p) => p.debtId === d.id);
       const next = mine.filter((p) => !p.paid).sort((a, b) => (a.due < b.due ? -1 : 1))[0] || null;
       const paidSum = mine.filter((p) => p.paid).reduce((s, p) => s + +p.amount, 0);
