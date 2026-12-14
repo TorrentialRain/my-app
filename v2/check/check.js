@@ -1952,8 +1952,9 @@ async function pcPlan(pp, scheme, size) {
   await opensNearNow(pp, P + ' day', 'day');
   await opensNearNow(pp, P + ' week', 'week');
   await hourWords(pp, P, 'week');
-  // On a PC a week block moves the day beside it to that event.
-  const pk = await pp.evaluate(() => { const b = Array.from(document.querySelectorAll('.pl-wev')).find((x) => x.offsetHeight > 20 && !x.closest('.today')); if (!b) return null; b.setAttribute('data-test-pick', '1'); return b.dataset.k; });
+  // On a PC a week block moves the day beside it to that event. It picks a block on another day than today: week blocks
+  // never sit inside today's column, so this check failed whenever the first block was today's (found Dec 14, a Sunday).
+  const pk = await pp.evaluate(() => { const t = (document.querySelector('.pl-wday.today') || {}).dataset; const b = Array.from(document.querySelectorAll('.pl-wev')).find((x) => x.offsetHeight > 20 && (!t || x.dataset.day !== t.day)); if (!b) return null; b.setAttribute('data-test-pick', '1'); return b.dataset.k; });
   if (pk) {
     await pp.locator('[data-test-pick]').scrollIntoViewIfNeeded();
     await pp.click('[data-test-pick]');
