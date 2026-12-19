@@ -193,6 +193,23 @@ function rules() {
     const bad = fs.readFileSync(path.join(ROOT, 'v2', f), 'utf8').match(/name=\\?["'](item|namedItem|length)\\?["']/g);
     if (bad) problem('forms', f + ' has a field named ' + bad[0] + ', which form.elements[...] can\'t read');
   }
+  // Class tabs follow the class info file (Josh, Dec 18: "Keep the infrastructure for next semester but archive these
+  // classes"). A fresh copy of the TO-DO code, since a new class adds a tab.
+  {
+    const file = require.resolve('../todo.js');
+    delete require.cache[file];
+    const fresh = require('../todo.js'); const TP = fresh.Pure || fresh;
+    delete require.cache[file]; require('../todo.js');
+    const ids2 = (cur, tasks) => TP.tabsShown(cur, tasks, NOW).map((t) => t.id).join();
+    const archivedOnly = { archived: { 'fall-2026': { classes: { jpn: { code: 'JPN A101' } } } } };
+    const cur0 = TP.useCourses(archivedOnly);
+    expect('class tabs', ids2(cur0, {}) === 'all,overdue,waiting,bucket', 'with every class archived and nothing open, the class tabs should hide (shows ' + ids2(cur0, {}) + ')');
+    const left = { x1: { kind: 'task', status: 'open', section: 'jpn', course: 'JPN A101', title: 'x' } };
+    expect('class tabs', ids2(cur0, left) === 'all,overdue,jpn,waiting,bucket', 'a class tab with an open task should still show (shows ' + ids2(cur0, left) + ')');
+    expect('class tabs', TP.tabsShown(TP.useCourses(null), {}, NOW).length === 7, 'when the class info file can\'t be read, every class tab should show');
+    const spring = TP.useCourses({ jpn: { code: 'JPN A102' }, cs: { code: 'CS A101' }, archived: archivedOnly.archived });
+    expect('class tabs', ids2(spring, {}) === 'all,overdue,jpn,cs,waiting,bucket' && TP.TABS.find((t) => t.id === 'cs').name === 'CS', 'new current classes should get their tabs back on their own (shows ' + ids2(spring, {}) + ')');
+  }
   const ids = (tab) => flat(tab).map(([id]) => id);
   expect('rules', same(ids('all'), ['b', 'a', 'm', 'c', 'l', 'd']), 'All should be soonest first, undated next, Waiting last: got ' + ids('all'));
   expect('rules', same(ids('jpn'), ['m', 'e']), 'JPN should hold its own task and the one moved to All: got ' + ids('jpn'));

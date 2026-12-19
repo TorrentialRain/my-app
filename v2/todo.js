@@ -22,6 +22,30 @@
   // A section the app doesn't know (a typo, an old name) lands in All, so no task can quietly vanish.
   const inAllSection = (s) => s === 'active' || s === 'onhold' || !KNOWN.has(s);
 
+  // Class tabs follow the class info file (data/courses.json; Josh, Dec 18: "Keep the infrastructure for next semester
+  // but archive these classes"). A class tab shows while its class is current there (a top-level entry with a code;
+  // finished ones sit under "archived"), or while it still holds an open task, so no work can hide. A new current class
+  // gets its own tab (named by its "tab" field, else the letters of its code, like "CS"), with no change to the app.
+  // If the file can't be read, every class tab shows, as before.
+  function useCourses(courses) {
+    if (!courses || typeof courses !== 'object') return null;
+    const current = new Set();
+    for (const [key, c] of Object.entries(courses)) {
+      if (key === 'archived' || !c || typeof c !== 'object' || !c.code) continue;
+      let t = CLASS_TABS.find((x) => x.section === key || x.course === c.code);
+      if (!t && /^[a-z0-9-]+$/.test(key) && !TABS.some((x) => x.id === key)) {
+        t = { id: key, name: String(c.tab || c.code.split(/\s/)[0]).slice(0, 12), section: key, course: c.code };
+        TABS.splice(TABS.findIndex((x) => x.id === 'waiting'), 0, t);
+        CLASS_TABS.push(t); KNOWN.add(key);
+      }
+      if (t) current.add(t.id);
+    }
+    return current;
+  }
+  function tabsShown(current, tasks, now) {
+    return TABS.filter((t) => !t.course || !current || current.has(t.id) || listFor(tasks, t.id, now).some((g) => g.length));
+  }
+
   // ---------- Pure helpers (the check tests these on their own) ----------
   const isTask = (t) => t && t.kind !== 'question';
   const isOpen = (t) => isTask(t) && t.status === 'open';
@@ -184,7 +208,7 @@
     const all = Object.values(tasks || {});
     return { open: all.filter(isOpen).length, overdue: listFor(tasks, 'overdue', now).reduce((n, g) => n + g.length, 0) };
   }
-  const Pure = { TABS, inTab, listFor, doneFor, archive, questions, possible, dueText, dueFrom, dueParts, pictureFor, isOverdue, lineCounts };
+  const Pure = { TABS, useCourses, tabsShown, inTab, listFor, doneFor, archive, questions, possible, dueText, dueFrom, dueParts, pictureFor, isOverdue, lineCounts };
   if (typeof module !== 'undefined') module.exports = Pure;
   if (typeof window === 'undefined') return;
 
@@ -216,6 +240,7 @@
   let tab = tabById(store.get('hub2.todoTab', 'all')).id;
   let onlyOverdue = store.get('hub2.todoOnlyOverdue', {});
   let doneOpen = false;
+  let currentClasses = null; // from the class info file; null = show every class tab
 
   function recompute() {
     tasks = Changes.apply(base, Changes.list().filter((c) => c.file !== 'suggestions'));
@@ -224,7 +249,9 @@
   function tabButtons(now) {
     const counts = {};
     for (const t of TABS) counts[t.id] = listFor(tasks, t.id, now).reduce((n, g) => n + g.length, 0);
-    tabsEl.innerHTML = TABS.map((t) => {
+    const shown = tabsShown(currentClasses, tasks, now);
+    if (!shown.some((t) => t.id === tab)) tab = 'all'; // its class is over and empty
+    tabsEl.innerHTML = shown.map((t) => {
       const on = t.id === tab;
       const count = t.id === 'overdue'
         ? (counts.overdue ? '<span class="od-count">' + counts.overdue + '</span>' : '')
@@ -397,6 +424,7 @@
     try {
       base = (await dataStore.read('data/tasks.json')) || base;
       sugs = (await dataStore.read('data/suggestions.json').catch(() => sugs)) || sugs;
+      currentClasses = useCourses(await dataStore.read('data/courses.json').catch(() => null)) || currentClasses;
       lastRead = Date.now();
     } catch (e) { /* keep what's on screen */ }
     render();
@@ -729,9 +757,10 @@
     async load(Data) {
       dataStore = Data;
       Changes.start();
-      const [t, s] = await Promise.all([Data.read('data/tasks.json'), Data.read('data/suggestions.json').catch(() => ({}))]);
+      const [t, s, c] = await Promise.all([Data.read('data/tasks.json'), Data.read('data/suggestions.json').catch(() => ({})), Data.read('data/courses.json').catch(() => null)]);
       base = t || {};
       sugs = s || {};
+      currentClasses = useCourses(c);
       lastRead = Date.now();
       render();
       if (Changes.list().length) saveSoon(300); // changes left waiting from last time
