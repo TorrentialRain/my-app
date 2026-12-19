@@ -3132,7 +3132,7 @@ async function run() {
   console.log('All good. Pictures are in v2/check/out/.');
 }
 
-// ---- With Josh's real data (read-only, no pictures, nothing named in the log) ----
+// ---- With Josh's real data (read-only, nothing named in the log; pictures only locked, see realShots) ----
 // Runs only when the "New Hub check" has a read-only key for the data box (see the workflow).
 // It opens TO-DO and Plan on a phone in light and dark and on a PC, and looks for anything cut off,
 // overlapping, too faint or too small. It never writes: every save is refused and counted as a fail.
@@ -3171,10 +3171,40 @@ async function realRun() {
     if (ctx.wrote || ctx.badPaths.length) problem('real ' + label, 'the app tried to save while only looking');
     await ctx.close();
   }
+  if (process.env.REAL_SHOTS_DIR) await realShots(browser, base, edges, process.env.REAL_SHOTS_DIR);
   await browser.close();
   server.close();
   console.log(problems.length ? problems.length + ' problem(s) with the real data.' : 'Real data: all good.');
   process.exit(problems.length ? 1 : 0);
+}
+
+// Pictures of the real pages (Josh, Dec 18: "You need a way to view the page content and then have a checker view it
+// as well"). Dark phone, tall enough that a whole list fits: every TO-DO tab with its Done folder open, Plan's day and
+// week, and every Finance tab. They go only to REAL_SHOTS_DIR, outside the public pictures; the workflow locks them
+// before they leave the run, so only Claude can open them. Read-only like the rest: any save is a fail.
+async function realShots(browser, base, edges, dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const ctx = await newContext(browser, 'dark', { W, H: 2400, TOP, BOTTOM }, { hasTouch: true, isMobile: true });
+  const pg = await openConnected(ctx, base, edges);
+  await planReady(pg);
+  const shot = (name) => pg.screenshot({ path: path.join(dir, name + '.png') });
+  await pg.tap('.tab[data-tab="todo"]'); await settle(pg);
+  for (const t of Todo.TABS) {
+    await pg.tap('.tdtab[data-tab-id="' + t.id + '"]'); await settle(pg, 300);
+    const toggle = pg.locator('.td-done:not([hidden]) .done-toggle[aria-expanded="false"]');
+    if (await toggle.count()) { await toggle.tap(); await settle(pg, 250); }
+    await shot('todo-' + t.id);
+  }
+  await pg.tap('.tab[data-tab="plan"]'); await settle(pg);
+  for (const v of ['day', 'week']) { await pg.tap('[data-view-pick="' + v + '"]'); await settle(pg, 300); await shot('plan-' + v); }
+  await pg.tap('.tab[data-tab="finance"]'); await settle(pg);
+  await finReady(pg);
+  for (const k of await pg.$$eval('.fi-tabs [data-fi-tab]', (els) => els.map((e) => e.dataset.fiTab))) {
+    await pg.tap('.fi-tabs [data-fi-tab="' + k + '"]'); await settle(pg, 300); await shot('finance-' + k);
+  }
+  if (ctx.wrote || ctx.badPaths.length) problem('real pictures', 'the app tried to save while only looking');
+  console.log('Real data: ' + fs.readdirSync(dir).length + ' locked pictures taken');
+  await ctx.close();
 }
 
 (REAL ? realRun() : run()).catch((e) => { console.error(REAL ? 'The real-data check stopped: ' + e.name : e); process.exit(1); });

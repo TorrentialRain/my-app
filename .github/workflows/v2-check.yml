@@ -38,7 +38,10 @@ jobs:
         id: check
         continue-on-error: true
         run: node v2/check/check.js
-      - name: Look at TO-DO and Plan with the real data (read-only, no pictures, nothing named in the log)
+      # Pictures of the real pages are locked before they leave this run (this repo is public): a fresh random key
+      # locks them, and that key is itself locked with v2/check/real-shots.pub.pem, whose other half only Claude keeps.
+      # The locked files go to the v2-real-pictures branch. Nothing readable is uploaded or kept.
+      - name: Look at the pages with the real data (read-only, nothing named in the log, pictures locked)
         id: real
         continue-on-error: true
         if: steps.check.outcome == 'success' && env.HAS_DATA_KEY == 'true'
@@ -46,8 +49,24 @@ jobs:
           KEY: ${{ secrets.HUB_DATA_READ_KEY }}
         run: |
           git clone -q --depth 1 "https://x-access-token:${KEY}@github.com/TorrentialRain/my-app-data.git" "$RUNNER_TEMP/real"
-          code=0; REAL_DATA_DIR="$RUNNER_TEMP/real" node v2/check/check.js || code=$?
+          box=$(git -C "$RUNNER_TEMP/real" rev-parse --short HEAD)
+          shots="$RUNNER_TEMP/shots"
+          code=0; REAL_DATA_DIR="$RUNNER_TEMP/real" REAL_SHOTS_DIR="$shots" node v2/check/check.js || code=$?
           rm -rf "$RUNNER_TEMP/real"
+          if ls "$shots"/*.png >/dev/null 2>&1; then
+            w="$RUNNER_TEMP/locked"; mkdir -p "$w"
+            tar -C "$shots" -czf "$RUNNER_TEMP/shots.tgz" .
+            openssl rand -hex 32 > "$RUNNER_TEMP/k"
+            openssl enc -aes-256-cbc -pbkdf2 -salt -in "$RUNNER_TEMP/shots.tgz" -out "$w/shots.tgz.enc" -pass file:"$RUNNER_TEMP/k"
+            openssl pkeyutl -encrypt -pubin -inkey v2/check/real-shots.pub.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in "$RUNNER_TEMP/k" -out "$w/key.enc"
+            rm -rf "$shots" "$RUNNER_TEMP/shots.tgz" "$RUNNER_TEMP/k"
+            echo "Locked real-page pictures from check run ${{ github.run_number }} (app ${{ github.sha }}, data box $box), taken $(date -u +%FT%TZ)." > "$w/README.txt"
+            cd "$w"
+            git init -q -b v2-real-pictures
+            git -c user.name="New Hub check" -c user.email="actions@github.com" add -A
+            git -c user.name="New Hub check" -c user.email="actions@github.com" commit -qm "Locked real-page pictures, run ${{ github.run_number }}, data box $box"
+            git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" v2-real-pictures
+          fi
           exit $code
       - name: Real-data look skipped
         if: env.HAS_DATA_KEY != 'true'
